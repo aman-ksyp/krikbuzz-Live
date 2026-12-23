@@ -1,0 +1,113 @@
+'use strict';
+
+const config = require('../config');
+const mock = require('./mock');
+const { isGrounded } = require('./facts');
+
+/**
+ * OpenAI-compatible chat completions adapter.
+ * Works with OpenAI, Gemini (OpenAI compat), Groq and OpenRouter.
+ * Every call is grounded: the model only paraphrases the fact sheet.
+ */
+async function chat(messages, { maxTokens = 80 } = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), config.aiTimeoutMs);
+  try {
+    const res = await fetch(`${config.aiBaseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${config.aiApiKey}`,
+      },
+      body: JSON.stringify({
+        model: config.aiModel,
+        messages,
+        max_tokens: maxTokens,
+        temperature: 0.4,
+      }),
+      signal: controller.signal,
+    });
+    if (!res.ok) throw new Error(`AI HTTP ${res.status}`);
+    const data = await res.json();
+    return data.choices?.[0]?.message?.content?.trim() || '';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function factPrompt(facts) {
+  return `You are a cricket commentator for "${facts.match.title}". Use ONLY the facts below. Never invent numbers or events. Reply with one short line.\nFACTS: ${JSON.stringify({
+    score: facts.score,
+    match: facts.match,
+    topScorer: facts.topScorer,
+    topWicketTaker: facts.topWicketTaker,
+  })}`;
+}
+
+async function commentary({ ball, score, facts }) {
+  const deterministic = mock.commentary({ ball, score });
+  if (!config.aiApiKey) return deterministic;
+  try {
+    const text = await chat(
+      [
+        { role: 'system', content: factPrompt(facts || { match: { title: 'match' }, score }) },
+        { role: 'user', content: `Ball event: ${JSON.stringify(ball)}` },
+      ],
+      { maxTokens: 60 }
+    );
+    if (!text) return deterministic;
+    if (facts && !isGrounded(text, facts)) return deterministic;
+    return text;
+  } catch {
+    return deterministic;
+  }
+}
+
+async function moderate(text) {
+  const deterministic = mock.moderate(text);
+  if (!config.aiApiKey) return deterministic;
+  try {
+    const out = await chat(
+      [
+        {
+          role: 'system',
+          content:
+            'You are a chat moderator for a cricket fan chat. Reply strictly with JSON: {"allowed": true|false, "reason": "..."}. Block abuse, hate, threats, spam. Allow friendly banter.',
+        },
+        { role: 'user', content: text },
+      ],
+      { maxTokens: 60 }
+    );
+    const parsed = JSON.parse(out.replace(/```json|```/g, '').trim());
+    if (typeof parsed.allowed !== 'boolean') return deterministic;
+    return { allowed: parsed.allowed, reason: parsed.reason || null };
+  } catch {
+    return deterministic;
+  }
+}
+
+async function answerQuestion(question, facts) {
+  const deterministic = mock.answerQuestion(question, facts);
+  if (!config.aiApiKey) return deterministic;
+  try {
+    const out = await chat(
+      [
+        {
+          role: 'system',
+          content: `You are "Ask the Match". Answer ONLY from the FACTS JSON. If the answer is not in the facts, reply exactly: "I don't have that information in this match's data." Never invent stats. Keep it to one or two sentences.\nFACTS: ${JSON.stringify(
+            facts
+          )}`,
+        },
+        { role: 'user', content: question },
+      ],
+      { maxTokens: 120 }
+    );
+    if (!out) return deterministic;
+    if (!isGrounded(out, facts)) return deterministic;
+    return { answer: out, grounded: true };
+  } catch {
+    return deterministic;
+  }
+}
+
+module.exports = { commentary, moderate, answerQuestion };

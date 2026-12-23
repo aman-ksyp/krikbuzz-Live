@@ -1,0 +1,37 @@
+# TESTING
+
+## Commands
+```bash
+npm install          # one-time
+npm test             # unit + contract (real HTTP + WS)
+npm run test:unit    # pure unit tests only
+```
+
+## What is covered
+
+### Unit (`tests/unit.test.js`)
+- Scoring: legal balls, wides/no-balls (runs + extras, ball not counted), wickets.
+- Overs/balls arithmetic: `overs` display, run rate, legal-ball filtering.
+- Over total from ball list, bucket scoring (10 / 3 / 0).
+- Password hash/verify, token sign/verify/expiry.
+- Moderation: abusive text blocked, clean text allowed.
+- Grounding validator: numbers not in facts rejected.
+
+### Contract (`tests/contract.test.js`)
+Starts the server on an ephemeral port with a temp DB, then:
+- `GET /api/health` → `{ status: "ok" }`.
+- Signup → token → login → `me`; role escalation rejected.
+- `GET /api/matches` includes `demo`.
+- `POST /api/matches/demo/simulate` forbidden for fan, allowed for admin; appends ball with increasing `seq`.
+- `GET /api/matches/demo/balls?since=<seq>` returns only balls after `seq`, ascending.
+- WebSocket `/ws?matchId=demo&since=0`: receives replay then live `type: "ball"` with increasing `seq` within 1 s.
+- Predictions: lock (423) after over starts, duplicate (409), scoring updates leaderboard.
+- Chat: persists, rate limits (429), blocks abuse (422).
+- Ask: returns grounded answer; refuses unknown.
+
+## Manual smoke
+```bash
+npm start
+curl http://localhost:3000/api/health
+# open http://localhost:3000
+```
