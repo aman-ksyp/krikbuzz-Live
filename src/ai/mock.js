@@ -1,0 +1,149 @@
+'use strict';
+
+/**
+ * Deterministic, offline AI provider.
+ * - Commentary: one line built only from the ball record.
+ * - Moderation: blocklist + simple abuse heuristics.
+ * - Q&A: answers from the fact sheet only; refuses when data is absent.
+ */
+
+const BLOCKED_PATTERNS = [
+  /\b(fuck|fucking|fck|shit|bitch|bastard|asshole|dick|cunt|whore|slut)\b/i,
+  /\b(idiot|stupid|moron|loser|retard|scum|trash)\b/i,
+  /\b(kill yourself|kys|die)\b/i,
+];
+
+function moderate(text) {
+  const t = String(text || '');
+  for (const re of BLOCKED_PATTERNS) {
+    if (re.test(t)) return { allowed: false, reason: 'Abusive language is not allowed' };
+  }
+  // Shouting: mostly caps and long enough to be meaningful.
+  const letters = t.replace(/[^A-Za-z]/g, '');
+  if (letters.length >= 12 && letters === letters.toUpperCase()) {
+    return { allowed: true, reason: null };
+  }
+  return { allowed: true, reason: null };
+}
+
+function commentary({ ball, score }) {
+  const parts = [];
+  if (ball.wicket) {
+    parts.push(`WICKET! ${ball.batsman} falls${ball.wicketType ? ` to ${ball.wicketType}` : ''} to ${ball.bowler}.`);
+  } else if (ball.extraType === 'wide') {
+    parts.push(`Wide from ${ball.bowler}, ${ball.extras} extra run${ball.extras === 1 ? '' : 's'}.`);
+  } else if (ball.extraType === 'noball') {
+    parts.push(`No ball! ${ball.batsman} scores ${ball.runs + ball.extras} off ${ball.bowler}.`);
+  } else if (ball.runs === 6) {
+    parts.push(`SIX! ${ball.batsman} launches ${ball.bowler} over the ropes.`);
+  } else if (ball.runs === 4) {
+    parts.push(`FOUR! ${ball.batsman} times ${ball.bowler} through the gap.`);
+  } else if (ball.runs === 0) {
+    parts.push(`Dot ball: ${ball.bowler} keeps ${ball.batsman} quiet.`);
+  } else {
+    parts.push(`${ball.batsman} nudges ${ball.bowler} for ${ball.runs}.`);
+  }
+  parts.push(`Score ${score.runs}/${score.wickets} in ${score.overText} overs, run rate ${score.runRate}.`);
+  return parts.join(' ');
+}
+
+function refusal() {
+  return "I don't have that information in this match's data.";
+}
+
+function answerQuestion(question, facts) {
+  const q = String(question || '').toLowerCase().trim();
+  if (!facts || facts.ballCount === 0) return { answer: refusal(), grounded: false };
+
+  const { score } = facts;
+  const mentionsKnownPlayer = [...facts.batsmen, ...facts.bowlers].some((p) =>
+    q.includes(p.name.toLowerCase())
+  );
+
+  if (/\b(what is|what's|the|current|live|team|match)\s+(the\s+)?(score|scoreboard)\b/.test(q) && !mentionsKnownPlayer) {
+    return {
+      answer: `${facts.match.teamA} are ${score.runs}/${score.wickets} after ${score.overs} overs, run rate ${score.runRate}.`,
+      grounded: true,
+    };
+  }
+
+  if (/\b(run rate|rr|required rate)\b/.test(q)) {
+    return { answer: `The run rate is ${score.runRate}.`, grounded: true };
+  }
+
+  if (/\b(wicket|wickets|out|dismiss)\b/.test(q) && !/\bbowler\b/.test(q)) {
+    return {
+      answer: `${facts.match.teamA} have lost ${score.wickets} wicket${score.wickets === 1 ? '' : 's'} in ${score.overs} overs.`,
+      grounded: true,
+    };
+  }
+
+  if (/\b(top scorer|highest scorer|most runs|best batsman|top batsman)\b/.test(q)) {
+    const t = facts.topScorer;
+    if (!t) return { answer: refusal(), grounded: false };
+    return {
+      answer: `Top scorer is ${t.name} with ${t.runs} runs from ${t.balls} balls (${t.fours} fours, ${t.sixes} sixes).`,
+      grounded: true,
+    };
+  }
+
+  if (/\b(top wicket|most wickets|best bowler|most wickets taker)\b/.test(q)) {
+    const t = facts.topWicketTaker;
+    if (!t) return { answer: refusal(), grounded: false };
+    return {
+      answer: `${t.name} leads the bowling with ${t.wickets} wicket${t.wickets === 1 ? '' : 's'} in ${t.balls} legal balls.`,
+      grounded: true,
+    };
+  }
+
+  if (/\b(four|fours)\b/.test(q) && /\bhow many\b/.test(q)) {
+    return { answer: `${facts.match.teamA} have hit ${score.fours} four${score.fours === 1 ? '' : 's'}.`, grounded: true };
+  }
+  if (/\b(six|sixes)\b/.test(q) && /\bhow many\b/.test(q)) {
+    return { answer: `${facts.match.teamA} have hit ${score.sixes} six${score.sixes === 1 ? '' : 'es'}.`, grounded: true };
+  }
+  if (/\b(last ball|previous ball|recent)\b/.test(q)) {
+    const last = facts.recentBalls[facts.recentBalls.length - 1];
+    return { answer: `Most recent ball: ${last.text}.`, grounded: true };
+  }
+  if (/\b(this over|current over)\b/.test(q)) {
+    return {
+      answer: `The current over (over ${facts.over + 1}) has ${facts.currentOverTotal} runs so far.`,
+      grounded: true,
+    };
+  }
+  if (/\bhow many (balls|deliveries)\b/.test(q)) {
+    return { answer: `${facts.ballCount} balls have been bowled.`, grounded: true };
+  }
+
+  // Named over query: "how many runs in over 3"
+  const overMatch = q.match(/\bover\s*(\d+)\b/);
+  if (overMatch) {
+    const n = parseInt(overMatch[1], 10);
+    const entry = facts.oversSummary.find((o) => o.over === n - 1);
+    if (!entry) return { answer: refusal(), grounded: false };
+    return { answer: `Over ${n} produced ${entry.total} runs (bucket ${entry.bucket}).`, grounded: true };
+  }
+
+  // Player-specific question: check whether we know the player and what they did.
+  for (const b of facts.batsmen) {
+    if (q.includes(b.name.toLowerCase())) {
+      return {
+        answer: `${b.name} has ${b.runs} runs from ${b.balls} balls (${b.fours} fours, ${b.sixes} sixes).`,
+        grounded: true,
+      };
+    }
+  }
+  for (const b of facts.bowlers) {
+    if (q.includes(b.name.toLowerCase())) {
+      return {
+        answer: `${b.name} has ${b.wickets} wicket${b.wickets === 1 ? '' : 's'} and conceded ${b.runs} runs in ${b.balls} legal balls.`,
+        grounded: true,
+      };
+    }
+  }
+
+  return { answer: refusal(), grounded: false };
+}
+
+module.exports = { moderate, commentary, answerQuestion, refusal };

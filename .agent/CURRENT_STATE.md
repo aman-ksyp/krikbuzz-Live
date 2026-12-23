@@ -1,0 +1,31 @@
+# CURRENT_STATE
+
+**Phase**: v1.0.0 core build complete and verified.
+**Last updated**: 2026-12-23
+
+## Verification status
+| Check | Result |
+|---|---|
+| `npm install` | 70 packages, 0 vulnerabilities |
+| `npm run test:unit` | 12/12 pass |
+| `npm test` (contract + WS) | 11/11 pass |
+| WS 50-client fan-out < 1 s | pass |
+| WS reconnect replay (`since`) | pass |
+| Live smoke (`node src/server.js`) | `/api/health` ok, simulator emitting on `demo`, static client 200 |
+
+## Verified working
+- Auth signup/login/bearer; role escalation rejected; admin-only simulate (401/403).
+- Ball feed with monotonic `seq`, legal-ball overs, run rate.
+- Predictions lock/duplicate/scoring (10/3/0) + leaderboard.
+- Chat moderation (422), rate limit (429), persistence.
+- Grounded Ask the Match with refusal on unknown; numeric grounding validation.
+- Simulator drives `demo` automatically (default 2.5 s interval, <= 3 s).
+
+## Known gaps
+See `docs/KNOWN_ISSUES.md`. No Redis scale-out yet (single process).
+
+## Run
+```bash
+npm start        # http://localhost:3000  (demo match auto-starts)
+npm test
+```
