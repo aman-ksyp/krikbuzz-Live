@@ -64,8 +64,11 @@ function createHub({ store }) {
           if (truncated && missed.length) {
             send(ws, { type: 'replay_truncated', from: missed[0].seq });
           }
+          const allBalls = store.getBalls(matchId);
           for (const ball of missed) {
-            const score = deriveScoreboard(store.getBalls(matchId).filter((b) => b.seq <= ball.seq));
+            const score = deriveScoreboard(
+              allBalls.filter((b) => b.innings === ball.innings && b.seq <= ball.seq)
+            );
             send(ws, { type: 'ball', seq: ball.seq, ball, score });
           }
         }

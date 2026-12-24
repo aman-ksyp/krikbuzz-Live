@@ -1,29 +1,63 @@
 'use strict';
 
 const { deriveScoreboard, overTotal, pointsForPrediction } = require('../scoring');
-const { TEAMS } = require('../store');
+
+const MAX_WICKETS = 10;
 
 /**
  * MatchService — the single place balls are appended and match state advances.
  *
  * Invariants:
- * - seq increments by exactly 1 per appended ball, per match.
+ * - seq increments by exactly 1 per appended ball, per match (never reused, even after reset).
  * - overs are counted in legal balls only; over_number is 0-based.
  * - When the 6th legal ball of an over is appended, the over is closed:
  *   predictions for that over are scored and the next over opens.
+ * - An innings ends at 10 wickets, the configured over limit, or (innings 2) when the target is reached.
+ * - After innings 1 ends the match moves to innings 2; after innings 2 ends status becomes 'completed'.
  * - Every appended ball is published on the hub as { type: "ball", seq, ball, score }.
  */
-function createMatchService({ store, hub, ai }) {
+function createMatchService({ store, hub, ai, config }) {
   const closedOvers = new Set(); // `${matchId}:${innings}:${over}`
+  const maxOvers = (config && Number.isInteger(config.matchMaxOvers) && config.matchMaxOvers > 0)
+    ? config.matchMaxOvers
+    : 20;
+  const maxLegalBalls = maxOvers * 6;
 
-  function scoreboard(matchId) {
-    return deriveScoreboard(store.getBalls(matchId));
+  function inningsBalls(matchId, innings) {
+    return store.getBalls(matchId).filter((b) => b.innings === innings);
   }
 
-  /** Next delivery position for the match. */
+  function scoreboard(matchId, innings) {
+    const match = store.getMatch(matchId);
+    const targetInnings = innings || (match ? match.current_innings : 1);
+    return deriveScoreboard(inningsBalls(matchId, targetInnings));
+  }
+
+  function targetFor(matchId) {
+    const first = deriveScoreboard(inningsBalls(matchId, 1));
+    return first.runs + 1;
+  }
+
+  function inningsComplete(matchId, innings) {
+    const score = deriveScoreboard(inningsBalls(matchId, innings));
+    if (score.wickets >= MAX_WICKETS) return true;
+    if (score.legalBalls >= maxLegalBalls) return true;
+    if (innings === 2 && score.runs >= targetFor(matchId)) return true;
+    return false;
+  }
+
+  /** Next delivery position for the match, or null when the match is completed. */
   function nextSlot(match) {
+    if (!match || match.status === 'completed') return null;
     const last = store.getLastBall(match.id);
     if (!last) return { innings: 1, over: 0, ballInOver: 1 };
+
+    // If the last ball ended its innings, move to the next innings (or finish).
+    if (inningsComplete(match.id, last.innings)) {
+      if (last.innings === 1) return { innings: 2, over: 0, ballInOver: 1 };
+      return null;
+    }
+
     if (!last.legal) {
       return { innings: last.innings, over: last.over, ballInOver: last.ballInOver };
     }
@@ -33,14 +67,44 @@ function createMatchService({ store, hub, ai }) {
     return { innings: last.innings, over: last.over, ballInOver: last.ballInOver + 1 };
   }
 
+  function scoreOverPredictions(matchId, innings, over, seq) {
+    const key = `${matchId}:${innings}:${over}`;
+    if (closedOvers.has(key)) return 0;
+    closedOvers.add(key);
+    const overBalls = store
+      .getBalls(matchId)
+      .filter((b) => b.innings === innings && b.over === over);
+    const total = overTotal(overBalls);
+    const pending = store.getUnscoredPredictions(matchId, innings, over);
+    let scored = 0;
+    for (const p of pending) {
+      const pts = pointsForPrediction(p.bucket, total);
+      store.scorePrediction(p.id, pts);
+      scored += 1;
+    }
+    hub.publish(matchId, {
+      type: 'over_end',
+      seq,
+      innings,
+      over,
+      total,
+      scored,
+    });
+    return scored;
+  }
+
   async function appendBall(matchId, input) {
     const match = store.getMatch(matchId);
     if (!match) throw Object.assign(new Error('Match not found'), { status: 404 });
+    if (match.status === 'completed') {
+      throw Object.assign(new Error('Match is completed'), { status: 409 });
+    }
 
     const hasExplicitPosition = Number.isInteger(input.innings) && Number.isInteger(input.over) && Number.isInteger(input.ballInOver);
     const slot = hasExplicitPosition
       ? { innings: input.innings, over: input.over, ballInOver: input.ballInOver }
       : nextSlot(match);
+    if (!slot) throw Object.assign(new Error('Match is completed'), { status: 409 });
 
     const extraType = input.extraType || null;
     const legal = extraType === 'wide' || extraType === 'noball' ? false : true;
@@ -66,16 +130,27 @@ function createMatchService({ store, hub, ai }) {
 
     store.insertBall(matchId, ball);
 
+    // Scoreboard for the innings this ball belongs to (before any transition).
+    const score = scoreboard(matchId, ball.innings);
+
     // Advance match state.
     let currentOver = match.current_over;
     let currentInnings = match.current_innings;
     let status = match.status;
 
     if (legal) {
-      if (ball.ballInOver >= 6) {
-        currentOver = ball.over + 1;
+      currentOver = ball.ballInOver >= 6 ? ball.over + 1 : ball.over;
+    }
+
+    const ended = inningsComplete(matchId, ball.innings);
+    const inningsEnded = ended;
+    const matchEnded = ended && ball.innings === 2;
+    if (ended) {
+      if (ball.innings === 1) {
+        currentInnings = 2;
+        currentOver = 0;
       } else {
-        currentOver = ball.over;
+        status = 'completed';
       }
     }
 
@@ -85,8 +160,6 @@ function createMatchService({ store, hub, ai }) {
       currentOver,
       status,
     });
-
-    const score = scoreboard(matchId);
 
     // Commentary: grounded on ball + score; async provider, deterministic fallback.
     let commentary = '';
@@ -103,32 +176,47 @@ function createMatchService({ store, hub, ai }) {
     // Over closed? Score predictions for that over.
     let scored = 0;
     if (legal && ball.ballInOver >= 6) {
-      const key = `${matchId}:${ball.innings}:${ball.over}`;
-      if (!closedOvers.has(key)) {
-        closedOvers.add(key);
-        const overBalls = store
-          .getBalls(matchId)
-          .filter((b) => b.innings === ball.innings && b.over === ball.over);
-        const total = overTotal(overBalls);
-        const pending = store.getUnscoredPredictions(matchId, ball.innings, ball.over);
-        for (const p of pending) {
-          const pts = pointsForPrediction(p.bucket, total);
-          store.scorePrediction(p.id, pts);
-          scored += 1;
-        }
-        hub.publish(matchId, {
-          type: 'over_end',
-          seq,
-          over: ball.over,
-          total,
-          scored,
-        });
-      }
+      scored = scoreOverPredictions(matchId, ball.innings, ball.over, seq);
+    } else if (ended) {
+      // Innings ended mid-over (all out / target reached): score the partial over too.
+      scored = scoreOverPredictions(matchId, ball.innings, ball.over, seq);
     }
 
     const event = { type: 'ball', seq, ball, score };
     hub.publish(matchId, event);
-    return { ball, score, scored };
+
+    if (inningsEnded) {
+      hub.publish(matchId, {
+        type: 'innings_end',
+        seq,
+        innings: ball.innings,
+        score,
+        nextInnings: ball.innings === 1 ? 2 : null,
+        target: ball.innings === 1 ? score.runs + 1 : null,
+      });
+    }
+    if (matchEnded) {
+      hub.publish(matchId, {
+        type: 'match_end',
+        seq,
+        innings: ball.innings,
+        score,
+      });
+    }
+
+    return { ball, score, scored, inningsEnded, matchEnded };
+  }
+
+  /** Clear the ball log and restart the match at innings 1, keeping seq monotonic. */
+  function resetMatch(matchId) {
+    const match = store.getMatch(matchId);
+    if (!match) throw Object.assign(new Error('Match not found'), { status: 404 });
+    store.resetMatch(matchId);
+    for (const key of [...closedOvers]) {
+      if (key.startsWith(`${matchId}:`)) closedOvers.delete(key);
+    }
+    hub.publish(matchId, { type: 'match_reset', seq: match.last_seq });
+    return store.getMatch(matchId);
   }
 
   /** Is prediction open for a given innings/over? Only before that over's first ball. */
@@ -149,7 +237,17 @@ function createMatchService({ store, hub, ai }) {
     return { innings: last.innings, over: last.over, open: !inProgress && last.legal && last.ballInOver >= 6 };
   }
 
-  return { appendBall, scoreboard, nextSlot, isOverOpen, currentOverIndex };
+  return {
+    appendBall,
+    scoreboard,
+    nextSlot,
+    isOverOpen,
+    currentOverIndex,
+    resetMatch,
+    inningsComplete,
+    targetFor,
+    maxOvers,
+  };
 }
 
-module.exports = { createMatchService };
+module.exports = { createMatchService, MAX_WICKETS };

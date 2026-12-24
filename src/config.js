@@ -28,6 +28,7 @@ const config = {
   simulatorEnabled: toBool(process.env.SIMULATOR_ENABLED, true),
   simulatorIntervalMs: Math.min(toInt(process.env.SIMULATOR_INTERVAL_MS, 2500), 3000),
   simulatorMatchId: process.env.SIMULATOR_MATCH_ID || 'demo',
+  matchMaxOvers: toInt(process.env.MATCH_MAX_OVERS, 20),
 
   chatRateLimit: { max: 5, windowMs: 10 * 1000 },
   replayLimit: 500,

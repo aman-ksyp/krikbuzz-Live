@@ -56,13 +56,14 @@ function answerQuestion(question, facts) {
   if (!facts || facts.ballCount === 0) return { answer: refusal(), grounded: false };
 
   const { score } = facts;
+  const team = facts.battingTeam || facts.match.teamA;
   const mentionsKnownPlayer = [...facts.batsmen, ...facts.bowlers].some((p) =>
     q.includes(p.name.toLowerCase())
   );
 
   if (/\b(what is|what's|the|current|live|team|match)\s+(the\s+)?(score|scoreboard)\b/.test(q) && !mentionsKnownPlayer) {
     return {
-      answer: `${facts.match.teamA} are ${score.runs}/${score.wickets} after ${score.overs} overs, run rate ${score.runRate}.`,
+      answer: `${team} are ${score.runs}/${score.wickets} after ${score.overs} overs, run rate ${score.runRate}.`,
       grounded: true,
     };
   }
@@ -73,7 +74,7 @@ function answerQuestion(question, facts) {
 
   if (/\b(wicket|wickets|out|dismiss)\b/.test(q) && !/\bbowler\b/.test(q)) {
     return {
-      answer: `${facts.match.teamA} have lost ${score.wickets} wicket${score.wickets === 1 ? '' : 's'} in ${score.overs} overs.`,
+      answer: `${team} have lost ${score.wickets} wicket${score.wickets === 1 ? '' : 's'} in ${score.overs} overs.`,
       grounded: true,
     };
   }
@@ -97,10 +98,10 @@ function answerQuestion(question, facts) {
   }
 
   if (/\b(four|fours)\b/.test(q) && /\bhow many\b/.test(q)) {
-    return { answer: `${facts.match.teamA} have hit ${score.fours} four${score.fours === 1 ? '' : 's'}.`, grounded: true };
+    return { answer: `${team} have hit ${score.fours} four${score.fours === 1 ? '' : 's'}.`, grounded: true };
   }
   if (/\b(six|sixes)\b/.test(q) && /\bhow many\b/.test(q)) {
-    return { answer: `${facts.match.teamA} have hit ${score.sixes} six${score.sixes === 1 ? '' : 'es'}.`, grounded: true };
+    return { answer: `${team} have hit ${score.sixes} six${score.sixes === 1 ? '' : 'es'}.`, grounded: true };
   }
   if (/\b(last ball|previous ball|recent)\b/.test(q)) {
     const last = facts.recentBalls[facts.recentBalls.length - 1];

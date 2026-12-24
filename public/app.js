@@ -201,7 +201,13 @@ function addBall(ball, score) {
 /* Local scoreboard fallback if the server didn't attach one (replay path). */
 function restoreScoreFromBalls() {
   let runs = 0, wickets = 0, legalBalls = 0, fours = 0, sixes = 0, extras = 0;
+  let latestInnings = 1;
   for (const b of state.balls) {
+    const inn = b.innings || 1;
+    if (inn > latestInnings) latestInnings = inn;
+  }
+  for (const b of state.balls) {
+    if ((b.innings || 1) !== latestInnings) continue;
     runs += (b.runs || 0) + (b.extras || 0);
     extras += b.extras || 0;
     if (b.wicket) wickets += 1;
@@ -256,6 +262,21 @@ function connectWs() {
     } else if (msg.type === 'replay_truncated') {
       // We missed more than the replay window: fetch full history once.
       resyncAll();
+    } else if (msg.type === 'match_reset') {
+      // A fresh innings cycle started: drop stale local balls and resume from the reset seq.
+      state.balls = [];
+      state.seen.clear();
+      state.lastSeq = typeof msg.seq === 'number' ? msg.seq : 0;
+      state.score = null;
+      renderFeed();
+      resyncAll();
+      loadPredictionState();
+    } else if (msg.type === 'innings_end') {
+      // Next innings started; ignore the over-end half we already synced via ball replay.
+      loadPredictionState();
+    } else if (msg.type === 'match_end') {
+      loadPredictionState();
+      loadLeaderboard();
     }
   };
   ws.onclose = () => {

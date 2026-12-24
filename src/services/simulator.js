@@ -52,20 +52,34 @@ function createSimulator({ matchService, store, config }) {
     if (!match) return [];
     const results = [];
     for (let i = 0; i < count; i++) {
-      const seq = store.getMatch(matchId).last_seq + 1;
-      const slot = matchService.nextSlot(store.getMatch(matchId));
-      const outcome = generate(seq);
-      const over = slot.over;
-      const res = await matchService.appendBall(matchId, {
-        batsman: pickBatsman(seq),
-        bowler: pickBowler(over),
-        ...outcome,
-        ...slot,
-      });
-      results.push(res);
+      let current = store.getMatch(matchId);
+      if (!current) break;
+      // Completed match: start a fresh demo cycle so the feed stays alive.
+      if (current.status === 'completed') current = matchService.resetMatch(matchId);
+      const slot = matchService.nextSlot(current);
+      if (!slot) {
+        current = matchService.resetMatch(matchId);
+        const retrySlot = matchService.nextSlot(current);
+        if (!retrySlot) break;
+        results.push(await bowlOne(matchId, current, retrySlot));
+        continue;
+      }
+      results.push(await bowlOne(matchId, current, slot));
     }
     index += count;
     return results;
+  }
+
+  async function bowlOne(matchId, match, slot) {
+    const seq = match.last_seq + 1;
+    const outcome = generate(seq);
+    const over = slot.over;
+    return matchService.appendBall(matchId, {
+      batsman: pickBatsman(seq),
+      bowler: pickBowler(over),
+      ...outcome,
+      ...slot,
+    });
   }
 
   function start() {

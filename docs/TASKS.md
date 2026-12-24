@@ -14,8 +14,9 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked
 - [x] AI service (mock + openai-compatible): commentary, moderation, grounded ask
 - [x] REST routes (contract)
 - [x] Web client (mobile-first)
-- [x] Tests (unit + contract) — 12 unit + 11 contract passing
+- [x] Tests (unit + contract) — 17 unit + 11 contract passing
 - [x] Smoke test live server + simulator
+- [x] P0 Fix #1: simulator innings lifecycle (10 wickets / over limit / chase target, auto-restart)
 
 ## Good to have
 - [ ] G1 Redis pub/sub scale-out

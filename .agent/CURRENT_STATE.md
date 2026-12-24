@@ -7,7 +7,7 @@
 | Check | Result |
 |---|---|
 | `npm install` | 70 packages, 0 vulnerabilities |
-| `npm run test:unit` | 12/12 pass |
+| `npm run test:unit` | 17/17 pass |
 | `npm test` (contract + WS) | 11/11 pass |
 | WS 50-client fan-out < 1 s | pass |
 | WS reconnect replay (`since`) | pass |
@@ -19,7 +19,8 @@
 - Predictions lock/duplicate/scoring (10/3/0) + leaderboard.
 - Chat moderation (422), rate limit (429), persistence.
 - Grounded Ask the Match with refusal on unknown; numeric grounding validation.
-- Simulator drives `demo` automatically (default 2.5 s interval, <= 3 s).
+- Simulator drives `demo` automatically (default 2.5 s interval, <= 3 s), now completes the match and restarts a fresh cycle.
+- Innings lifecycle: ends at 10 wickets, `MATCH_MAX_OVERS` (default 20), or chase target; `innings_end`/`match_end`/`match_reset` WS events.
 
 ## Known gaps
 See `docs/KNOWN_ISSUES.md`. No Redis scale-out yet (single process).

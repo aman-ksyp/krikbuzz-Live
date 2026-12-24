@@ -35,3 +35,8 @@ Format: **D-### Title** — context → decision → consequences.
 ## D-007 No build step for the client
 - **Decision**: Vanilla HTML/CSS/JS served statically from `public/`.
 - **Consequences**: Fast iteration, smaller footprint; no framework features.
+
+## D-008 Innings lifecycle + demo reset
+- **Context**: Simulator never ended innings (audit P0 #1); match stayed stuck in innings 1 forever.
+- **Decision**: `MatchService` ends an innings at 10 wickets, `MATCH_MAX_OVERS` (default 20) overs, or when the innings-2 chase reaches its target. Innings 1 end moves to innings 2; innings 2 end sets `status='completed'`. The simulator resets the completed `demo` match into a fresh cycle, which clears `balls`/`predictions` but preserves `last_seq` so `seq` stays monotonic and `since` replay stays valid. New WS events: `innings_end`, `match_end`, `match_reset`; `over_end` carries `innings`.
+- **Consequences**: `.env` option `MATCH_MAX_OVERS`; prediction-window logic untouched (P0 #2 open).

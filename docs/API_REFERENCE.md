@@ -65,8 +65,8 @@ Triggers the next simulated ball (or `{ count: n }`).
 Server → client messages (JSON, one per frame):
 
 - Replayed missed balls: `{ "type": "ball", "seq": 12, "ball": {...}, "score": {...} }` in order.
-- Live balls: same shape.
-- Other events: `{ "type": "chat", "message": {...} }`, `{ "type": "prediction_scored", ... }`, `{ "type": "replay_truncated", "from": n }`.
+- Live balls: same shape. `score` is the scoreboard for the ball's own innings.
+- Other events: `{ "type": "chat", "message": {...} }`, `{ "type": "prediction_scored", ... }`, `{ "type": "over_end", "innings": n, "over": n, "total": n, "scored": n }`, `{ "type": "innings_end", "innings": 1|2, "score": {...}, "nextInnings": 2|null, "target": n|null }`, `{ "type": "match_end", "innings": 2, "score": {...} }`, `{ "type": "match_reset", "seq": n }` (demo cycle restarted; ball log cleared, `seq` continues), `{ "type": "replay_truncated", "from": n }`.
 - Error: `{ "type": "error", "message": "..." }`.
 
 Client → server: optional `{ "type": "ping" }` → `{ "type": "pong" }`.
