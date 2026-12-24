@@ -159,3 +159,155 @@ test('mock AI: answers grounded questions and refuses unknown', () => {
   const unknownPlayer = mockAi.answerQuestion('How many runs did Dhoni score?', facts);
   assert.equal(unknownPlayer.grounded, false);
 });
+
+// ---- P0 Fix #1: innings lifecycle regression tests ----
+
+const { initDb } = require('../src/db');
+const { createStore } = require('../src/store');
+const { createMatchService } = require('../src/services/matchService');
+const { createSimulator } = require('../src/services/simulator');
+
+function makeHarness(maxOvers) {
+  const db = initDb(':memory:');
+  const store = createStore(db);
+  const events = [];
+  const hub = { publish: (matchId, msg) => events.push(msg) };
+  const ai = { commentary: async () => '' };
+  const matchService = createMatchService({ store, hub, ai, config: { matchMaxOvers: maxOvers } });
+  return { db, store, hub, ai, matchService, events };
+}
+
+function ballInput(over, ballInOver, innings, extra = {}) {
+  return {
+    innings,
+    over,
+    ballInOver,
+    batsman: 'Rohit',
+    bowler: 'Starc',
+    runs: 1,
+    extras: 0,
+    extraType: null,
+    wicket: false,
+    ...extra,
+  };
+}
+
+test('innings: over limit ends innings 1 and starts innings 2', async () => {
+  const { store, matchService, events } = makeHarness(2);
+  store.createMatch({ id: 'm1', title: 'T', teamA: 'IND', teamB: 'AUS' });
+
+  // 2 overs = 12 legal balls in innings 1 (6 per over).
+  for (let o = 0; o < 2; o++) {
+    for (let b = 1; b <= 6; b++) {
+      await matchService.appendBall('m1', ballInput(o, b, 1));
+    }
+  }
+  let match = store.getMatch('m1');
+  assert.equal(match.current_innings, 2);
+  assert.equal(match.current_over, 0);
+  assert.equal(match.status, 'live');
+  assert.equal(matchService.scoreboard('m1', 1).legalBalls, 12);
+  assert.ok(events.some((e) => e.type === 'innings_end' && e.innings === 1 && e.nextInnings === 2));
+});
+
+test('innings: 10 wickets ends an innings early', async () => {
+  const { store, matchService } = makeHarness(20);
+  store.createMatch({ id: 'm2', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  for (let i = 0; i < 10; i++) {
+    await matchService.appendBall('m2', ballInput(Math.floor(i / 6), (i % 6) + 1, 1, { runs: 0, wicket: true }));
+  }
+  const match = store.getMatch('m2');
+  assert.equal(match.current_innings, 2);
+  assert.equal(matchService.scoreboard('m2', 1).wickets, 10);
+});
+
+test('innings: chase target completes the match and blocks further balls', async () => {
+  const { store, matchService, events } = makeHarness(1);
+  store.createMatch({ id: 'm3', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  // Innings 1: 6 legal balls, 6 runs.
+  for (let b = 1; b <= 6; b++) await matchService.appendBall('m3', ballInput(0, b, 1));
+  assert.equal(matchService.scoreboard('m3', 1).runs, 6);
+  assert.equal(matchService.targetFor('m3'), 7);
+  // Innings 2: chase 7 with a boundary sequence (6 then 1).
+  await matchService.appendBall('m3', ballInput(0, 1, 2, { runs: 6 }));
+  await matchService.appendBall('m3', ballInput(0, 2, 2, { runs: 1 }));
+  const match = store.getMatch('m3');
+  assert.equal(match.status, 'completed');
+  assert.ok(events.some((e) => e.type === 'match_end'));
+  assert.equal(matchService.nextSlot(match), null);
+  await assert.rejects(() => matchService.appendBall('m3', ballInput(0, 3, 2)), /completed/i);
+});
+
+test('simulator: completes a match then restarts a fresh cycle with monotonic seq', async () => {
+  const { store, matchService, events } = makeHarness(1);
+  store.createMatch({ id: 'demo', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  const config = { simulatorMatchId: 'demo', simulatorEnabled: true, simulatorIntervalMs: 1000, matchMaxOvers: 1 };
+  const simulator = createSimulator({ matchService, store, config });
+
+  // Drive balls until the match completes.
+  let completed = false;
+  for (let i = 0; i < 400 && !completed; i++) {
+    await simulator.tick(1);
+    if (store.getMatch('demo').status === 'completed') completed = true;
+  }
+  assert.equal(completed, true, 'simulator should complete the match');
+  const lastSeqAtEnd = store.getMatch('demo').last_seq;
+
+  // Next tick must reset and bowl a fresh ball.
+  const results = await simulator.tick(1);
+  assert.equal(results.length, 1);
+  const match = store.getMatch('demo');
+  assert.equal(match.status, 'live');
+  assert.equal(match.current_innings, 1);
+  assert.equal(match.current_over, 0);
+  assert.equal(results[0].ball.seq, lastSeqAtEnd + 1);
+  assert.ok(events.some((e) => e.type === 'match_reset'));
+
+  // No duplicate seqs in the log.
+  const seqs = store.getBalls('demo').map((b) => b.seq);
+  assert.equal(new Set(seqs).size, seqs.length);
+});
+
+test('resetMatch: clears balls/predictions but preserves monotonic seq', async () => {
+  const { store, matchService } = makeHarness(1);
+  store.createMatch({ id: 'm4', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  const user = store.createUser({ email: 'a@b.com', name: 'A', passwordHash: 'x', role: 'fan' });
+  await matchService.appendBall('m4', ballInput(0, 1, 1));
+  store.createPrediction({ matchId: 'm4', userId: user.id, innings: 1, over: 1, bucket: '0-5' });
+
+  const before = store.getMatch('m4').last_seq;
+  matchService.resetMatch('m4');
+  const after = store.getMatch('m4');
+  assert.equal(after.last_seq, before);
+  assert.equal(after.status, 'live');
+  assert.equal(after.current_innings, 1);
+  assert.equal(store.getBalls('m4').length, 0);
+  assert.equal(store.getUnscoredPredictions('m4', 1, 1).length, 0);
+});
+
+// ---- P0 Fix #1 Round 2: composition-root wiring ----
+
+const { createServer } = require('../src/server');
+
+test('composition root: createServer passes config to matchService', () => {
+  const ctx = createServer({ dbPath: ':memory:', startSimulator: false });
+  try {
+    // Default config should yield default maxOvers (20).
+    assert.equal(ctx.matchService.maxOvers, 20);
+  } finally {
+    ctx.close();
+  }
+});
+
+test('composition root: createServer honours custom config.matchMaxOvers', () => {
+  const customConfig = {
+    ...require('../src/config'),
+    matchMaxOvers: 5,
+  };
+  const ctx = createServer({ dbPath: ':memory:', startSimulator: false, config: customConfig });
+  try {
+    assert.equal(ctx.matchService.maxOvers, 5);
+  } finally {
+    ctx.close();
+  }
+});

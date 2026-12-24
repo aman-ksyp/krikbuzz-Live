@@ -45,6 +45,14 @@
 5. Hub broadcasts a single JSON message `{ type: "ball", seq, ball, score, ... }` to all sockets in room `matchId`.
 6. Clients render; any missed message is caught up via `since`.
 
+## Innings lifecycle
+
+- An innings ends when the batting side loses 10 wickets, reaches `MATCH_MAX_OVERS` (default 20) overs, or (innings 2) reaches the target (innings 1 runs + 1).
+- Innings 1 end moves the match to innings 2 (`current_innings=2, current_over=0`); innings 2 end sets `status='completed'`.
+- On innings end, `MatchService` publishes `innings_end` (first innings, with `target`), and `match_end` (second innings). A partial final over is scored at the same time.
+- The `demo` simulator restarts a completed match as a fresh cycle: `store.resetMatch` clears `balls` and `predictions`, resets match progress, and **keeps `last_seq`** so `seq` stays strictly increasing across cycles; `match_reset` with the current `seq` tells clients to clear local state.
+- Scoreboards and replay `score` payloads are computed per innings (only balls with that innings).
+
 ## Reconnect replay
 
 - Every ball has a global monotonic integer `seq` per match.

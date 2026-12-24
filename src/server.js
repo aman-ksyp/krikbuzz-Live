@@ -22,14 +22,14 @@ function ensureDemoMatch(store) {
   }
 }
 
-function createServer({ dbPath = config.dbPath, startSimulator = config.simulatorEnabled } = {}) {
+function createServer({ dbPath = config.dbPath, startSimulator = config.simulatorEnabled, config: serverConfig = config } = {}) {
   const db = initDb(dbPath);
   const store = createStore(db);
   const auth = createAuth({ store });
   const hub = createHub({ store });
   const ai = createAI({ store });
-  const matchService = createMatchService({ store, hub, ai });
-  const simulator = createSimulator({ matchService, store, config });
+  const matchService = createMatchService({ store, hub, ai, config: serverConfig });
+  const simulator = createSimulator({ matchService, store, config: serverConfig });
 
   ensureDemoMatch(store);
 

@@ -43,6 +43,11 @@ function createStore(db) {
     updateMatchProgress: db.prepare(
       'UPDATE matches SET last_seq = ?, current_innings = ?, current_over = ?, status = ? WHERE id = ?'
     ),
+    resetMatchState: db.prepare(
+      "UPDATE matches SET current_innings = 1, current_over = 0, status = 'live' WHERE id = ?"
+    ),
+    deleteBalls: db.prepare('DELETE FROM balls WHERE match_id = ?'),
+    deletePredictions: db.prepare('DELETE FROM predictions WHERE match_id = ?'),
     insertBall: db.prepare(
       `INSERT INTO balls (match_id, seq, innings, over_number, ball_in_over, batsman, bowler,
          runs, extras, extra_type, wicket, wicket_type, legal, commentary, created_at)
@@ -109,6 +114,19 @@ function createStore(db) {
     },
     updateMatchProgress(id, { lastSeq, currentInnings, currentOver, status }) {
       stmts.updateMatchProgress.run(lastSeq, currentInnings, currentOver, status, id);
+    },
+    /** Clear ball log + predictions and restart the match at innings 1, keeping last_seq monotonic. */
+    resetMatch(id) {
+      db.exec('BEGIN');
+      try {
+        stmts.deleteBalls.run(id);
+        stmts.deletePredictions.run(id);
+        stmts.resetMatchState.run(id);
+        db.exec('COMMIT');
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
     },
 
     // ---- balls ----

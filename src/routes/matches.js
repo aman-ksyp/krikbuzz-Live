@@ -188,12 +188,14 @@ function createMatchRoutes({ store, auth, matchService, simulator, ai }) {
 
     if (simulator && match.id === simulatorMatchId()) {
       const results = await simulator.tick(count);
+      if (!results.length) return res.status(409).json({ error: 'Match is completed' });
       const last = results[results.length - 1];
       return res.status(201).json({ ball: last.ball, score: last.score });
     }
 
     // Simulate a ball via matchService for non-demo matches.
     const slot = matchService.nextSlot(match);
+    if (!slot) return res.status(409).json({ error: 'Match is completed' });
     const result = await matchService.appendBall(match.id, {
       batsman: 'Batter',
       bowler: 'Bowler',

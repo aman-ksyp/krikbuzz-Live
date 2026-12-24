@@ -85,3 +85,7 @@ Over totals are derived from `balls` on demand; no separate table is required. P
 
 ## Migration strategy
 Additive `CREATE TABLE IF NOT EXISTS` + `ALTER TABLE` guards in `src/db.js`. No migration framework; record breaking changes in `docs/DECISIONS.md`.
+
+## Reset semantics (demo match)
+- `store.resetMatch(matchId)` deletes rows in `balls` and `predictions` for that match and resets `matches.current_innings=1, current_over=0, status='live'` inside a transaction.
+- `matches.last_seq` is **not** reset; `seq` continues to grow across cycles so replay `since` cursors remain valid.

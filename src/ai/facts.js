@@ -10,7 +10,12 @@ function buildFacts(store, matchId) {
   const match = store.getMatch(matchId);
   if (!match) return null;
   const balls = store.getBalls(matchId);
-  const score = deriveScoreboard(balls);
+  const currentInnings = match.current_innings || 1;
+  const inningsBalls = balls.filter((b) => b.innings === currentInnings);
+  const score = deriveScoreboard(inningsBalls);
+  const firstInningsRuns = deriveScoreboard(balls.filter((b) => b.innings === 1)).runs;
+  const battingTeam = currentInnings === 1 ? match.team_a : match.team_b;
+  const target = currentInnings === 2 ? firstInningsRuns + 1 : null;
 
   const batsmen = new Map();
   const bowlers = new Map();
@@ -31,10 +36,10 @@ function buildFacts(store, matchId) {
     bowlers.set(b.bowler, bw);
   }
 
-  const lastBall = balls[balls.length - 1] || null;
+  const lastBall = inningsBalls[inningsBalls.length - 1] || null;
   const currentOver = lastBall ? lastBall.over : 0;
-  const currentOverBalls = balls.filter((b) => b.innings === lastBall?.innings && b.over === currentOver);
-  const recentBalls = balls.slice(-12).map((b) => ({
+  const currentOverBalls = inningsBalls.filter((b) => b.over === currentOver);
+  const recentBalls = inningsBalls.slice(-12).map((b) => ({
     seq: b.seq,
     over: b.over,
     ballInOver: b.ballInOver,
@@ -62,8 +67,10 @@ function buildFacts(store, matchId) {
 
   return {
     match: { id: match.id, title: match.title, teamA: match.team_a, teamB: match.team_b, status: match.status },
-    innings: match.current_innings,
+    innings: currentInnings,
     over: match.current_over,
+    battingTeam,
+    target,
     lastSeq: match.last_seq,
     score: {
       runs: score.runs,
@@ -84,7 +91,7 @@ function buildFacts(store, matchId) {
     currentOverTotal: overTotal(currentOverBalls),
     recentBalls,
     oversSummary,
-    ballCount: balls.length,
+    ballCount: inningsBalls.length,
   };
 }
 
