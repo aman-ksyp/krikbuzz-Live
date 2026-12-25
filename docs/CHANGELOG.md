@@ -19,3 +19,15 @@
 - WS events `innings_end`, `match_end`, `match_reset`; `over_end` includes `innings`.
 - Per-innings scoreboard (`scoreboard(matchId, innings)`), per-innings replay score, innings-aware AI facts and client local score fallback.
 - `MATCH_MAX_OVERS` env option; 5 regression tests (17 unit + 11 contract).
+
+
+## [1.2.0] - P0 Fix #2: prediction window availability
+### Added
+- `MatchService.predictionTarget(matchId)` as the single canonical prediction target: the upcoming over, open while that over has not started.
+- Over-limit edges: innings-1 target at `MATCH_MAX_OVERS` rolls to chase over 0; innings-2 or completed match returns `open:false`.
+- 5 unit tests and 2 contract tests for window opening, locking, over transitions, chase transition, partial-over scoring and late-prediction rejection.
+
+### Changed
+- `isOverOpen` validates against `predictionTarget`; `currentOverIndex` is kept as a backward-compatible alias.
+- `GET /api/matches/:id/predictions/current` derives `{ innings, over, open }` from `predictionTarget`; response shape unchanged (`buckets`/`myPrediction` still returned; documented `lockAt` removed from docs).
+- Client refreshes prediction state on every ball (the target advances on the next over's first ball), not only at over end.

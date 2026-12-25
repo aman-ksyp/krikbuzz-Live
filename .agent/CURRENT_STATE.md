@@ -1,14 +1,14 @@
 # CURRENT_STATE
 
-**Phase**: v1.0.0 core build complete and verified.
+**Phase**: v1.2.0 - P0 Fix #1 and P0 Fix #2 done (P0 Fix #2 uncommitted, awaiting review).
 **Last updated**: 2026-12-23
 
 ## Verification status
 | Check | Result |
 |---|---|
 | `npm install` | 70 packages, 0 vulnerabilities |
-| `npm run test:unit` | 17/17 pass |
-| `npm test` (contract + WS) | 11/11 pass |
+| `npm run test:unit` | 24/24 pass |
+| `npm test` (contract + WS) | 13/13 pass |
 | WS 50-client fan-out < 1 s | pass |
 | WS reconnect replay (`since`) | pass |
 | Live smoke (`node src/server.js`) | `/api/health` ok, simulator emitting on `demo`, static client 200 |

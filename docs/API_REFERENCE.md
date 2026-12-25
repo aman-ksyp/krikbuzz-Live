@@ -33,7 +33,8 @@ Returns every ball with `seq > since`, ascending. Default `since=0`, `limit=1000
 Each ball: `{ seq, innings, over, ballInOver, batsman, bowler, runs, extras, extraType, wicket, wicketType, legal, commentary, score }`
 
 ### `GET /api/matches/:id/predictions/current` (auth, optional)
-→ `200 { innings, over, lockAt, myPrediction, open }`
+→ `200 { innings, over, open, buckets, myPrediction }`
+`innings`/`over` identify the **upcoming** over (the prediction target). `open` is true while that over has not started — it stays true for the whole over before it and flips to false once the target over's first ball is bowled or the match is completed. `buckets` is `["0-5","6-10","11+"]`.
 
 ### `POST /api/matches/:id/predictions` (auth)
 Body `{ innings, over, bucket }`, bucket ∈ `0-5 | 6-10 | 11+`.

@@ -1,28 +1,27 @@
 # LAST_SESSION
 
-## Session: P0 Fix #1 — simulator innings lifecycle
-**Date**: 2025-12-24 (session)
+## Session: P0 Fix #2 - prediction window availability
+**Date**: current session
 
 ### Completed work
-- Implemented innings-end conditions (10 wickets, `MATCH_MAX_OVERS` default 20, innings-2 chase target).
-- Innings transition (`current_innings=2, current_over=0`) and `status='completed'` after innings 2.
-- Simulator auto-restarts `demo` with a fresh cycle; clear balls/predictions, preserve `last_seq` for monotonic `seq`.
-- New WS events `innings_end`, `match_end`, `match_reset`; `over_end` includes `innings`.
-- Per-innings scoreboard/replay score, innings-aware AI facts (`battingTeam`, `target`) and mock answers, client local score + reset handler.
-- Route guard for completed match on `POST /simulate`; `MATCH_MAX_OVERS` in `.env.example`.
-- 5 regression tests added. `npm run test:unit` 17/17 pass; `npm test` 11/11 pass.
+- Root cause confirmed: `isOverOpen` accepted an over only before its first ball, and `GET /predictions/current` only reported an open over in the gap after the previous over closed, while the simulator bowls every 2.5 s → ~27% availability.
+- Added `MatchService.predictionTarget(matchId)` as the single canonical target: the upcoming over, `{ innings, over, open }`, open for the whole over before it and locked on the target over's first ball (legal or illegal). Over-limit edges: innings-1 target at `MATCH_MAX_OVERS` rolls to chase over 0; innings-2 target at `maxOvers`, a completed or unknown match returns `open:false`.
+- `isOverOpen` now validates against `predictionTarget`; `currentOverIndex` kept as a backward-compatible alias; exported `predictionTarget`.
+- `GET /api/matches/:id/predictions/current` derives `{ innings, over, open }` from `predictionTarget`; response shape otherwise unchanged (`buckets`, `myPrediction`). `POST /predictions` and its 400/409/423 rules unchanged.
+- Client `public/app.js` refreshes prediction state on every ball (target advances on the next over's first ball), leaderboard still refreshes at over end.
+- Added 5 unit tests + 2 contract tests (window open/lock, over transitions, chase transition at over limit / all-out, partial-over scoring, late-prediction rejection).
+- Verified: `npm run test:unit` 24/24 pass; `npm test` 13/13 pass; live `createServer()` probes: fast cadence 82.9% open, 60 ms cadence 295 samples 99.7% open with 1 match completion; `git diff --check` clean (only LF/CRLF warnings).
 
 ### Files touched
-- `src/config.js`, `src/store.js`, `src/services/matchService.js`, `src/services/simulator.js`
-- `src/realtime.js`, `src/ai/facts.js`, `src/ai/mock.js`, `src/routes/matches.js`
-- `public/app.js`, `tests/unit.test.js`, `.env.example`
-- `docs/API_REFERENCE.md`, `docs/DECISIONS.md`, `docs/KNOWN_ISSUES.md`, `docs/TASKS.md`, `docs/CHANGELOG.md`
-- `.agent/CURRENT_STATE.md`, `.agent/LAST_SESSION.md`, `.agent/NEXT_STEPS.md`
+- `src/services/matchService.js`, `src/routes/matches.js`, `public/app.js`
+- `tests/unit.test.js`, `tests/contract.test.js`
+- `docs/API_REFERENCE.md`, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md` (D-004, D-008, new D-009), `docs/KNOWN_ISSUES.md`, `docs/TASKS.md`, `docs/CHANGELOG.md`
+- `.agent/CURRENT_STATE.md`, `.agent/NEXT_STEPS.md`, `.agent/LAST_SESSION.md`
 
 ### Pending / blockers
-- P0 #2 prediction-window availability bug (intentionally untouched).
-- G1 Redis, G2 AI innings summary.
-- No git commit made for this fix (per instructions).
+- P0 Fix #2 changes are uncommitted (no stage/commit/push per instructions).
+- Untracked files left untouched: `docs/PROJECT_AUDIT.md`, `docs/reviews/`, `docs/source-notes.md`.
+- Remaining audit items: P0 #3 admin user flow; G1 Redis, G2 AI innings summary.
 
 ### Exact next step
-Implement P0 #2: make the next-over prediction window reachable in the simulator (e.g. pause/stop after over end or expose open window) without changing scoring rules.
+Wait for review/approval of P0 Fix #2, then stage only the 5 modified files + updated docs and commit as `fix: prediction window availability`.

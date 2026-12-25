@@ -285,6 +285,155 @@ test('resetMatch: clears balls/predictions but preserves monotonic seq', async (
   assert.equal(store.getUnscoredPredictions('m4', 1, 1).length, 0);
 });
 
+// ---- P0 Fix #2: prediction window availability ----
+
+test('predictions: upcoming over stays open during the over before it and locks when it starts', async () => {
+  const { store, matchService } = makeHarness(3);
+  store.createMatch({ id: 'p1', title: 'T', teamA: 'IND', teamB: 'AUS' });
+
+  // Before any ball the first over is the open target.
+  assert.deepEqual(matchService.predictionTarget('p1'), { innings: 1, over: 0, open: true });
+  assert.equal(matchService.isOverOpen('p1', 1, 0), true);
+  assert.equal(matchService.isOverOpen('p1', 1, 1), false);
+
+  // First ball of over 0 locks over 0 and opens over 1.
+  await matchService.appendBall('p1', ballInput(0, 1, 1));
+  assert.deepEqual(matchService.predictionTarget('p1'), { innings: 1, over: 1, open: true });
+  assert.equal(matchService.isOverOpen('p1', 1, 0), false);
+  assert.equal(matchService.isOverOpen('p1', 1, 1), true);
+
+  // The upcoming over stays open right through the middle of the current over,
+  // including after an illegal delivery.
+  for (let b = 2; b <= 5; b++) await matchService.appendBall('p1', ballInput(0, b, 1));
+  assert.equal(matchService.isOverOpen('p1', 1, 1), true);
+  await matchService.appendBall('p1', ballInput(0, 6, 1, { extraType: 'wide', extras: 1, runs: 0 }));
+  assert.deepEqual(matchService.predictionTarget('p1'), { innings: 1, over: 1, open: true });
+
+  // The 6th legal ball closes over 0; over 1 is still upcoming and remains the target.
+  await matchService.appendBall('p1', ballInput(0, 6, 1));
+  assert.deepEqual(matchService.predictionTarget('p1'), { innings: 1, over: 1, open: true });
+  assert.equal(matchService.isOverOpen('p1', 1, 0), false);
+  assert.equal(matchService.isOverOpen('p1', 1, 1), true);
+
+  // First ball of over 1 locks over 1 and opens over 2.
+  await matchService.appendBall('p1', ballInput(1, 1, 1));
+  assert.deepEqual(matchService.predictionTarget('p1'), { innings: 1, over: 2, open: true });
+  assert.equal(matchService.isOverOpen('p1', 1, 1), false);
+  assert.equal(matchService.isOverOpen('p1', 1, 2), true);
+
+  // `currentOverIndex` stays a backwards-compatible alias.
+  assert.deepEqual(matchService.currentOverIndex('p1'), matchService.predictionTarget('p1'));
+});
+
+test('predictions: target rolls into the chase at the end of innings 1 and closes in the last over', async () => {
+  const { store, matchService } = makeHarness(2);
+  store.createMatch({ id: 'p2', title: 'T', teamA: 'IND', teamB: 'AUS' });
+
+  // Innings 1, over 0: target is over 1 of the same innings.
+  await matchService.appendBall('p2', ballInput(0, 1, 1));
+  assert.deepEqual(matchService.predictionTarget('p2'), { innings: 1, over: 1, open: true });
+  for (let b = 2; b <= 6; b++) await matchService.appendBall('p2', ballInput(0, b, 1));
+
+  // Innings 1, over 1 is the last over of the innings: its first ball opens the
+  // chase's first over as the target (nothing else follows in this innings).
+  await matchService.appendBall('p2', ballInput(1, 1, 1));
+  assert.deepEqual(matchService.predictionTarget('p2'), { innings: 2, over: 0, open: true });
+
+  // Over limit ends innings 1; the chase's first over is still the open target.
+  for (let b = 2; b <= 6; b++) await matchService.appendBall('p2', ballInput(1, b, 1));
+  assert.equal(store.getMatch('p2').current_innings, 2);
+  assert.deepEqual(matchService.predictionTarget('p2'), { innings: 2, over: 0, open: true });
+
+  // Innings 2 over 0: target is over 1 (the final over of the match).
+  await matchService.appendBall('p2', ballInput(0, 1, 2));
+  assert.deepEqual(matchService.predictionTarget('p2'), { innings: 2, over: 1, open: true });
+
+  // Innings 2 over 1 is the last over: its first ball leaves nothing to predict.
+  await matchService.appendBall('p2', ballInput(1, 1, 2));
+  const closed = matchService.predictionTarget('p2');
+  assert.equal(closed.innings, 2);
+  assert.equal(closed.over, 1);
+  assert.equal(closed.open, false);
+  assert.equal(matchService.isOverOpen('p2', 2, 1), false);
+});
+
+test('predictions: all-out mid-over opens the chase and a completed match is fully locked', async () => {
+  const { store, matchService } = makeHarness(20);
+  store.createMatch({ id: 'p3', title: 'T', teamA: 'IND', teamB: 'AUS' });
+
+  // 10 wickets inside over 0 (partial over) ends innings 1.
+  await matchService.appendBall('p3', ballInput(0, 1, 1, { runs: 4 }));
+  for (let i = 0; i < 10; i++) {
+    await matchService.appendBall('p3', ballInput(0, 2, 1, { runs: 0, wicket: true }));
+  }
+  assert.equal(store.getMatch('p3').current_innings, 2);
+  assert.deepEqual(matchService.predictionTarget('p3'), { innings: 2, over: 0, open: true });
+
+  // Chase the 5-run target -> match completes and no prediction is accepted.
+  await matchService.appendBall('p3', ballInput(0, 1, 2, { runs: 6 }));
+  assert.equal(store.getMatch('p3').status, 'completed');
+  const done = matchService.predictionTarget('p3');
+  assert.equal(done.open, false);
+  assert.equal(matchService.isOverOpen('p3', 1, 0), false);
+  assert.equal(matchService.isOverOpen('p3', 2, 0), false);
+  assert.equal(matchService.isOverOpen('p3', 2, 1), false);
+});
+
+test('predictions: unknown match and reset match targets', async () => {
+  const { store, matchService } = makeHarness(2);
+  assert.equal(matchService.predictionTarget('missing'), null);
+  assert.equal(matchService.isOverOpen('missing', 1, 0), false);
+
+  store.createMatch({ id: 'p4', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  await matchService.appendBall('p4', ballInput(0, 1, 1));
+  assert.deepEqual(matchService.predictionTarget('p4'), { innings: 1, over: 1, open: true });
+
+  // Reset clears the ball log, so the fresh cycle opens at over 0 again.
+  matchService.resetMatch('p4');
+  assert.deepEqual(matchService.predictionTarget('p4'), { innings: 1, over: 0, open: true });
+});
+
+test('predictions: scored for the upcoming over and for a partial over ended by all-out', async () => {
+  const { store, matchService, events } = makeHarness(20);
+  store.createMatch({ id: 'pscore', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  const u1 = store.createUser({ email: 'p1@example.com', name: 'P1', passwordHash: 'x', role: 'fan' });
+  const u2 = store.createUser({ email: 'p2@example.com', name: 'P2', passwordHash: 'x', role: 'fan' });
+
+  // Predictions placed before any ball for over 0, and during over 0 for over 1.
+  store.createPrediction({ matchId: 'pscore', userId: u1.id, innings: 1, over: 0, bucket: '6-10' });
+  await matchService.appendBall('pscore', ballInput(0, 1, 1, { runs: 4 }));
+  store.createPrediction({ matchId: 'pscore', userId: u1.id, innings: 1, over: 1, bucket: '0-5' });
+  store.createPrediction({ matchId: 'pscore', userId: u2.id, innings: 1, over: 1, bucket: '11+' });
+
+  // Rest of over 0: 2 runs -> over total 6 -> u1 exact 10 pts; over 1 opens.
+  for (let b = 2; b <= 6; b++) {
+    await matchService.appendBall('pscore', ballInput(0, b, 1, { runs: b === 6 ? 2 : 0 }));
+  }
+  const afterOver0 = store.getLeaderboard('pscore');
+  assert.equal(afterOver0.find((r) => r.name === 'P1').points, 10);
+  assert.equal(afterOver0.find((r) => r.name === 'P2'), undefined, 'P2 unscored until over 1 closes');
+  assert.ok(events.some((e) => e.type === 'over_end' && e.innings === 1 && e.over === 0 && e.total === 6));
+
+  // Over 1 scores normally once it closes.
+  for (let b = 1; b <= 6; b++) await matchService.appendBall('pscore', ballInput(1, b, 1, { runs: 0 }));
+  let lb = store.getLeaderboard('pscore');
+  assert.equal(lb.find((r) => r.name === 'P1').points, 20, 'over 1 total 0 -> 0-5 exact');
+  assert.equal(lb.find((r) => r.name === 'P2').points, 0);
+
+  // Innings 1 all out inside over 2 (a partial over): a prediction for that
+  // partial over is scored when the innings ends.
+  await matchService.appendBall('pscore', ballInput(2, 1, 1, { runs: 2 }));
+  store.createPrediction({ matchId: 'pscore', userId: u2.id, innings: 1, over: 2, bucket: '6-10' });
+  for (let i = 0; i < 10; i++) {
+    await matchService.appendBall('pscore', ballInput(2, (i % 6) + 1, 1, { runs: 0, wicket: true }));
+  }
+  assert.equal(store.getMatch('pscore').current_innings, 2);
+  lb = store.getLeaderboard('pscore');
+  // Partial over 2 scored 2 runs (bucket 0-5); P2 predicted 6-10 -> adjacent -> 3 points.
+  assert.equal(lb.find((r) => r.name === 'P2').points, 3);
+  assert.ok(events.some((e) => e.type === 'innings_end' && e.innings === 1));
+});
+
 // ---- P0 Fix #1 Round 2: composition-root wiring ----
 
 const { createServer } = require('../src/server');
