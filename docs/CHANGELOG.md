@@ -32,7 +32,7 @@
 - `GET /api/matches/:id/predictions/current` derives `{ innings, over, open }` from `predictionTarget`; response shape unchanged (`buckets`/`myPrediction` still returned; documented `lockAt` removed from docs).
 - Client refreshes prediction state on every ball (the target advances on the next over's first ball), not only at over end.
 
-## [1.3.0] - Chunk 3: admin seed setup (uncommitted)
+## [1.3.0] - Chunk 3: admin seed setup
 ### Added
 - `src/seed.js`: `resolveAdminCredentials`, `seedAdmin` (create-or-update admin with existing scrypt hashing and role `admin`), `ensureAdminSeed` (first-boot create-only).
 - `store.updateUserAdmin` and env config `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_AUTO_SEED` (default true); `.env.example`, README and `docs/TESTING.md` updated.
@@ -41,3 +41,13 @@
 ### Changed
 - `scripts/seed.js` now creates or updates the admin, reads env/argv credentials, refuses the default password in production and no longer logs the plaintext password; added `npm run seed` (`npm run simulate` kept as alias).
 - `createServer()` calls `ensureAdminSeed(store, serverConfig)` after `ensureDemoMatch`.
+
+## [1.4.0] - Chunk 4: production TOKEN_SECRET validation
+### Added
+- `resolveTokenSecret` in `src/config.js`: outside production keeps the existing behavior (`TOKEN_SECRET` or the dev default `krikbuzz-dev-secret-change-me`). With `NODE_ENV=production`, startup fails fast when `TOKEN_SECRET` is missing/empty, equals the dev default (even if supplied explicitly), or is shorter than 32 characters.
+- 4 unit tests: production missing/default/weak/valid secrets, development compatibility, fail-fast config load for missing/default/weak, and successful production load vs development default.
+- `.env.example` `TOKEN_SECRET` entry; README production checklist and env table; security note in `docs/ARCHITECTURE.md`.
+
+### Changed
+- `src/config.js` `tokenSecret` now comes from `resolveTokenSecret({ env: process.env })`. Token format, `src/auth.js`, login/signup flow and existing sessions are untouched (dev default secret is unchanged, so local tokens keep verifying).
+- Exports `DEV_TOKEN_SECRET`, `MIN_TOKEN_SECRET_LENGTH`, `resolveTokenSecret` for tests.

@@ -81,7 +81,7 @@
 ## Security notes
 
 - Passwords hashed with `scrypt` + per-user salt; never returned.
-- Tokens: HMAC-SHA256 signed (`userId.exp.signature`), bearer header. Set `TOKEN_SECRET` in production.
+- Tokens: HMAC-SHA256 signed (`userId.exp.signature`), bearer header. In production `TOKEN_SECRET` is required: at least 32 characters and not the dev default, otherwise startup fails (`src/config.js`).
 - Role checks are server-side (`requireAdmin` on `/simulate`).
 - Chat is rate-limited per user per match and moderated before storage/broadcast.
 - Input validation on all bodies; JSON body size capped.

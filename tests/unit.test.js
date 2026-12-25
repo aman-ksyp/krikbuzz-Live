@@ -597,3 +597,84 @@ test('seed: production auto-seed without ADMIN_PASSWORD creates no admin and doe
     db.close();
   }
 });
+
+// ---- Chunk 4: production TOKEN_SECRET validation tests ----
+
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const {
+  resolveTokenSecret,
+  DEV_TOKEN_SECRET,
+  MIN_TOKEN_SECRET_LENGTH,
+} = require('../src/config');
+
+const CONFIG_MODULE_PATH = path.resolve(__dirname, '..', 'src', 'config.js');
+const STRONG_TEST_SECRET = 'krikbuzz-unit-test-secret-0123456789abcdef';
+
+function probeConfigLoad(envOverrides) {
+  const env = { ...process.env };
+  delete env.NODE_ENV;
+  delete env.TOKEN_SECRET;
+  for (const [key, value] of Object.entries(envOverrides)) {
+    if (value === undefined) delete env[key];
+    else env[key] = value;
+  }
+  const script = `const cfg = require(${JSON.stringify(CONFIG_MODULE_PATH)}); process.stdout.write(String(cfg.tokenSecret));`;
+  const res = spawnSync(process.execPath, ['-e', script], { env, encoding: 'utf8' });
+  return { status: res.status, stdout: res.stdout, stderr: res.stderr };
+}
+
+test('config: production requires an explicit, non-default, strong TOKEN_SECRET', () => {
+  assert.equal(DEV_TOKEN_SECRET, 'krikbuzz-dev-secret-change-me');
+  assert.equal(MIN_TOKEN_SECRET_LENGTH, 32);
+  assert.throws(
+    () => resolveTokenSecret({ env: { NODE_ENV: 'production' } }),
+    /TOKEN_SECRET is required in production/
+  );
+  assert.throws(
+    () => resolveTokenSecret({ env: { NODE_ENV: 'production', TOKEN_SECRET: '' } }),
+    /TOKEN_SECRET is required in production/
+  );
+  assert.throws(
+    () => resolveTokenSecret({ env: { NODE_ENV: 'production', TOKEN_SECRET: DEV_TOKEN_SECRET } }),
+    /TOKEN_SECRET must not use the development default/
+  );
+  assert.throws(
+    () => resolveTokenSecret({ env: { NODE_ENV: 'production', TOKEN_SECRET: 'x'.repeat(31) } }),
+    /TOKEN_SECRET must be at least 32 characters/
+  );
+  assert.equal(
+    resolveTokenSecret({ env: { NODE_ENV: 'production', TOKEN_SECRET: STRONG_TEST_SECRET } }),
+    STRONG_TEST_SECRET
+  );
+});
+
+test('config: development TOKEN_SECRET behavior is preserved', () => {
+  assert.equal(resolveTokenSecret({ env: {} }), DEV_TOKEN_SECRET);
+  assert.equal(resolveTokenSecret({ env: { NODE_ENV: 'development' } }), DEV_TOKEN_SECRET);
+  assert.equal(resolveTokenSecret({ env: { NODE_ENV: 'test' } }), DEV_TOKEN_SECRET);
+  assert.equal(resolveTokenSecret({ env: { NODE_ENV: 'development', TOKEN_SECRET: 'short' } }), 'short');
+});
+
+test('config: production config load fails fast for missing, default and weak TOKEN_SECRET', () => {
+  const cases = [
+    [{ NODE_ENV: 'production' }, /TOKEN_SECRET is required in production/],
+    [{ NODE_ENV: 'production', TOKEN_SECRET: 'krikbuzz-dev-secret-change-me' }, /TOKEN_SECRET must not use the development default/],
+    [{ NODE_ENV: 'production', TOKEN_SECRET: 'too-short' }, /TOKEN_SECRET must be at least 32 characters/],
+  ];
+  for (const [envOverrides, expected] of cases) {
+    const res = probeConfigLoad(envOverrides);
+    assert.notEqual(res.status, 0, `expected config load to fail for ${JSON.stringify(envOverrides)}`);
+    assert.match(res.stderr, expected);
+  }
+});
+
+test('config: production config load accepts a strong TOKEN_SECRET and development keeps the default', () => {
+  const prod = probeConfigLoad({ NODE_ENV: 'production', TOKEN_SECRET: STRONG_TEST_SECRET });
+  assert.equal(prod.status, 0, prod.stderr);
+  assert.equal(prod.stdout, STRONG_TEST_SECRET);
+
+  const dev = probeConfigLoad({});
+  assert.equal(dev.status, 0, dev.stderr);
+  assert.equal(dev.stdout, 'krikbuzz-dev-secret-change-me');
+});

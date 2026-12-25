@@ -1,28 +1,30 @@
 # LAST_SESSION
 
-## Session: Chunk 3 - admin seed setup (uncommitted, awaiting review)
+## Session: Chunk 4 - production TOKEN_SECRET validation (uncommitted, awaiting review)
 **Date**: current session
 
 ### Completed work
-- Root cause: `data/` is gitignored so a fresh DB had no admin; `scripts/seed.js` was manual, create-only (never updated role/password) and hardcoded credentials; `npm start` never seeded an admin -> `/api/auth/login` returned 401 for the documented admin.
-- Added `src/seed.js`: `resolveAdminCredentials` (explicit arg -> `ADMIN_EMAIL`/`ADMIN_PASSWORD` -> documented dev default only when `NODE_ENV !== 'production'`; production without `ADMIN_PASSWORD` throws), `seedAdmin` (create or update admin using existing `hashPassword`/scrypt, role `admin`), `ensureAdminSeed` (first-boot create-only, never overwrites existing accounts).
-- `src/store.js`: new `updateUserAdmin(id, { name, passwordHash, role })` using existing `users` columns (no schema change).
-- `scripts/seed.js`: creates or updates the admin, reads argv/env credentials, no plaintext password log; `package.json` adds `seed` (keeps `simulate` alias).
-- `src/config.js`: `adminEmail`, `adminPassword`, `adminAutoSeed` (default true). `src/server.js`: `createServer()` calls `ensureAdminSeed(store, serverConfig)` after `ensureDemoMatch`.
-- 5 new unit tests (create, promote/rotate existing fan, env/production rules, auto-seed create-only, admin login + simulate through real server).
-- Verified: `npm run test:unit` 29/29 pass; `npm test` 13/13 pass; temp-DB probes: `node scripts/seed.js` created admin, second run updated, existing fan promoted with old password rejected, production without `ADMIN_PASSWORD` exits 1.
+- Root cause (audit S1): `src/config.js` fell back to `krikbuzz-dev-secret-change-me` for `tokenSecret`, so a production deploy without `TOKEN_SECRET` signed tokens with a public value (admin-token forgery).
+- `src/config.js`: added `DEV_TOKEN_SECRET`, `MIN_TOKEN_SECRET_LENGTH = 32`, `isProduction`, `resolveTokenSecret({ secret, env })`. `config.tokenSecret` now comes from `resolveTokenSecret({ env: process.env })`. Outside production: `TOKEN_SECRET` or the dev default (unchanged). With `NODE_ENV=production`: throws at config load when `TOKEN_SECRET` is missing/empty, equals the dev default (even if supplied explicitly), or is under 32 characters; otherwise uses the trimmed value. Exported `DEV_TOKEN_SECRET`, `MIN_TOKEN_SECRET_LENGTH`, `resolveTokenSecret` for tests.
+- `tests/unit.test.js`: +4 unit tests (34 total): `resolveTokenSecret` production missing/empty/default/weak/valid + dev compatibility; clean-env child-process config-load probes for production missing/default/weak (fail fast) and valid production vs development default (pass).
+- Docs/config: `.env.example` added `TOKEN_SECRET=` section with generation command and production rule; `README.md` env table row + production checklist; `docs/ARCHITECTURE.md` security note; `docs/TESTING.md`; `docs/DECISIONS.md` (D-011); `docs/CHANGELOG.md` ([1.4.0], fixed stale `[1.3.0] (uncommitted)` heading); `docs/TASKS.md`; `docs/KNOWN_ISSUES.md` (row 0 uncommitted note removed, S2 row added); `.agent/CURRENT_STATE.md`, `.agent/NEXT_STEPS.md`, `.agent/MODULE_STATUS.md`, `.agent/FILE_INDEX.md`.
+- No changes to `src/auth.js`: token format, auth flow, existing users/sessions and local dev default secret are untouched.
 
 ### Files touched
-- `src/seed.js` (new), `src/store.js`, `src/config.js`, `src/server.js`, `scripts/seed.js`, `package.json`
-- `tests/unit.test.js` (+5 tests)
-- `README.md`, `.env.example`, `docs/TESTING.md`, `docs/KNOWN_ISSUES.md`, `docs/TASKS.md`, `docs/CHANGELOG.md`, `docs/DECISIONS.md` (D-010)
-- `.agent/CURRENT_STATE.md`, `.agent/NEXT_STEPS.md`, `.agent/LAST_SESSION.md`, `.agent/FILE_INDEX.md`, `.agent/MODULE_STATUS.md`
+- `src/config.js`, `tests/unit.test.js`, `.env.example`, `README.md`
+- `docs/ARCHITECTURE.md`, `docs/TESTING.md`, `docs/DECISIONS.md`, `docs/CHANGELOG.md`, `docs/TASKS.md`, `docs/KNOWN_ISSUES.md`
+- `.agent/CURRENT_STATE.md`, `.agent/NEXT_STEPS.md`, `.agent/LAST_SESSION.md`, `.agent/MODULE_STATUS.md`, `.agent/FILE_INDEX.md`
+
+### Verified
+- `npm run test:unit` -> 34/34 pass
+- `npm test` -> 13/13 pass
+- `git diff --check` -> clean
+- Production fail-fast probes (clean env): missing / dev-default / 31-char secret exit non-zero with the expected message; valid 32+ char secret loads and server boots; development still gets the default secret.
 
 ### Pending / blockers
-- Chunk 3 changes are uncommitted (no stage/commit/push per instructions).
+- Chunk 4 changes are uncommitted (no stage/commit/push per instructions).
 - Untracked audit files untouched: `docs/PROJECT_AUDIT.md`, `docs/reviews/`, `docs/source-notes.md`.
-- Remaining: G1 Redis, G2 AI innings summary, admin match-creation endpoint.
-- Note: `src/seed.js` uses existing `hashPassword` (scrypt); no auth route or token format changed. Auto-seed creates the admin on first boot for any fresh DB, including tests that use `createServer()`.
+- Remaining: audit S2 auth rate limiting, G1 Redis, G2 AI innings summary, admin match-creation endpoint.
 
 ### Exact next step
-Wait for review/approval of Chunk 3, then stage only the Chunk 3 files and commit.
+Wait for review/approval of Chunk 4, then stage only the Chunk 4 files and commit.

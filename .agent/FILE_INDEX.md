@@ -29,7 +29,7 @@ Use this to locate files without scanning the repo.
 |---|---|
 | `src/server.js` | entrypoint: db, hub, simulator, listen |
 | `src/app.js` | express app + routes + static + errors |
-| `src/config.js` | env config |
+| `src/config.js` | env config + production `TOKEN_SECRET` validation (`resolveTokenSecret`) |
 | `src/db.js` | sqlite schema |
 | `src/store.js` | data access |
 | `src/auth.js` | hashing, tokens, middleware |
