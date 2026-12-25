@@ -11,6 +11,9 @@ npm run seed         # create or update the admin account + demo match
 ## Admin seed
 `src/seed.js` holds `resolveAdminCredentials`, `seedAdmin` (create or update, existing scrypt hashing, role `admin`) and `ensureAdminSeed` (first-boot create-only). `scripts/seed.js` / `npm run seed` uses them; `createServer()` calls `ensureAdminSeed(store, serverConfig)`.
 
+## Production secrets
+`src/config.js` exports `resolveTokenSecret({ secret, env })`. Outside production, `TOKEN_SECRET` falls back to the dev default; with `NODE_ENV=production`, importing `src/config.js` throws unless `TOKEN_SECRET` is explicit, not the dev default and at least 32 characters. Unit tests spawn a clean-env child process so the current shell environment is never mutated.
+
 ## What is covered
 
 ### Unit (`tests/unit.test.js`)
@@ -18,6 +21,7 @@ npm run seed         # create or update the admin account + demo match
 - Overs/balls arithmetic: `overs` display, run rate, legal-ball filtering.
 - Over total from ball list, bucket scoring (10 / 3 / 0).
 - Password hash/verify, token sign/verify/expiry.
+- Production `TOKEN_SECRET` validation (`resolveTokenSecret` + clean-env config load probes): missing, dev-default and weak secrets fail; strong secret and development fallback pass.
 - Moderation: abusive text blocked, clean text allowed.
 - Grounding validator: numbers not in facts rejected.
 

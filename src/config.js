@@ -12,11 +12,35 @@ function toBool(value, fallback) {
   return ['1', 'true', 'yes', 'on'].includes(String(value).toLowerCase());
 }
 
+const DEV_TOKEN_SECRET = 'krikbuzz-dev-secret-change-me';
+const MIN_TOKEN_SECRET_LENGTH = 32;
+
+function isProduction(env) {
+  return String((env && env.NODE_ENV) || '').trim().toLowerCase() === 'production';
+}
+
+function resolveTokenSecret({ secret, env = process.env } = {}) {
+  const raw = secret !== undefined ? String(secret || '') : String(env.TOKEN_SECRET || '');
+  if (!isProduction(env)) return raw || DEV_TOKEN_SECRET;
+
+  const value = raw.trim();
+  if (!value) {
+    throw new Error('TOKEN_SECRET is required in production (NODE_ENV=production)');
+  }
+  if (value === DEV_TOKEN_SECRET) {
+    throw new Error('TOKEN_SECRET must not use the development default in production');
+  }
+  if (value.length < MIN_TOKEN_SECRET_LENGTH) {
+    throw new Error(`TOKEN_SECRET must be at least ${MIN_TOKEN_SECRET_LENGTH} characters in production`);
+  }
+  return value;
+}
+
 const config = {
   port: toInt(process.env.PORT, 3000),
   host: process.env.HOST || '0.0.0.0',
   dbPath: process.env.DB_PATH || path.join(__dirname, '..', 'data', 'krikbuzz.db'),
-  tokenSecret: process.env.TOKEN_SECRET || 'krikbuzz-dev-secret-change-me',
+  tokenSecret: resolveTokenSecret({ env: process.env }),
   tokenTtlSec: toInt(process.env.TOKEN_TTL_SEC, 60 * 60 * 24 * 30),
 
   aiProvider: (process.env.AI_PROVIDER || 'mock').toLowerCase(),
@@ -39,3 +63,6 @@ const config = {
 };
 
 module.exports = config;
+module.exports.DEV_TOKEN_SECRET = DEV_TOKEN_SECRET;
+module.exports.MIN_TOKEN_SECRET_LENGTH = MIN_TOKEN_SECRET_LENGTH;
+module.exports.resolveTokenSecret = resolveTokenSecret;

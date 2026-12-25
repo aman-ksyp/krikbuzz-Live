@@ -41,11 +41,14 @@ Copy `.env.example` to `.env` (optional — all settings have defaults). Key set
 | Var | Default | Notes |
 |---|---|---|
 | `PORT` | `3000` | HTTP + WS port |
+| `TOKEN_SECRET` | dev default | HMAC secret for auth tokens. In `NODE_ENV=production` it must be set explicitly, at least 32 characters, and must not be the dev default (`krikbuzz-dev-secret-change-me`) — startup fails otherwise |
 | `AI_PROVIDER` | `mock` | `mock` (offline deterministic) or `openai-compatible` |
 | `AI_BASE_URL` / `AI_API_KEY` / `AI_MODEL` | — | Works with Gemini, Groq, OpenRouter, OpenAI |
 | `SIMULATOR_INTERVAL_MS` | `2500` | Ball cadence for match `demo` (≤ 3000) |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `admin@krikbuzz.local` / dev default | Admin seeded on first boot and by `npm run seed`; `ADMIN_PASSWORD` required in production |
 | `ADMIN_AUTO_SEED` | `true` | Create the admin on boot when missing (never updates existing accounts) |
+
+Production checklist: set `NODE_ENV=production`, a strong `TOKEN_SECRET` (≥ 32 chars, not the dev default) and `ADMIN_PASSWORD` — the server refuses to start in production without a valid `TOKEN_SECRET`.
 
 ## Tests
 
