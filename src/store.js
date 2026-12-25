@@ -33,6 +33,7 @@ function createStore(db) {
     ),
     userByEmail: db.prepare('SELECT * FROM users WHERE email = ?'),
     userById: db.prepare('SELECT * FROM users WHERE id = ?'),
+    updateUserAdmin: db.prepare('UPDATE users SET name = ?, password_hash = ?, role = ? WHERE id = ?'),
     insertMatch: db.prepare(
       `INSERT INTO matches (id, title, team_a, team_b, status, current_innings, current_over, last_seq, created_at)
        VALUES (?, ?, ?, ?, 'live', 1, 0, 0, ?)
@@ -99,6 +100,10 @@ function createStore(db) {
     },
     getUserByEmail(email) {
       return stmts.userByEmail.get(email) || null;
+    },
+    updateUserAdmin(id, { name, passwordHash, role = 'admin' }) {
+      stmts.updateUserAdmin.run(name, passwordHash, role, id);
+      return this.getUserById(id);
     },
 
     // ---- matches ----

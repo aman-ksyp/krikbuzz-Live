@@ -460,3 +460,140 @@ test('composition root: createServer honours custom config.matchMaxOvers', () =>
     ctx.close();
   }
 });
+
+// ---- Chunk 3: admin seed regression tests ----
+
+const {
+  DEV_ADMIN_EMAIL,
+  DEV_ADMIN_PASSWORD,
+  resolveAdminCredentials,
+  seedAdmin,
+  ensureAdminSeed,
+} = require('../src/seed');
+const { startTestServer, request } = require('./helpers');
+
+test('seed: creates admin with hashed password and admin role', () => {
+  const db = initDb(':memory:');
+  const store = createStore(db);
+  const { user, action } = seedAdmin(store, { email: 'seed-create@example.com', password: 'secret123' });
+  assert.equal(action, 'created');
+  assert.equal(user.email, 'seed-create@example.com');
+  assert.equal(user.role, 'admin');
+  assert.equal(user.name, 'Admin');
+  assert.ok(user.password_hash.includes(':'));
+  assert.equal(verifyPassword('secret123', user.password_hash), true);
+  assert.equal(verifyPassword('wrong', user.password_hash), false);
+  db.close();
+});
+
+test('seed: updates an existing fan to admin and rotates the password', () => {
+  const db = initDb(':memory:');
+  const store = createStore(db);
+  store.createUser({
+    email: 'seed-promote@example.com',
+    name: 'Fan',
+    passwordHash: hashPassword('oldpass'),
+    role: 'fan',
+  });
+
+  const { user, action } = seedAdmin(store, { email: 'Seed-Promote@Example.com', password: 'newpass' });
+  assert.equal(action, 'updated');
+  assert.equal(user.id, 1);
+  assert.equal(user.role, 'admin');
+  assert.equal(user.name, 'Fan');
+  assert.equal(verifyPassword('newpass', user.password_hash), true);
+  assert.equal(verifyPassword('oldpass', user.password_hash), false);
+  db.close();
+});
+
+test('seed: resolveAdminCredentials honours env and defaults only outside production', () => {
+  const fromEnv = resolveAdminCredentials({
+    env: { ADMIN_EMAIL: 'Boss@Example.com', ADMIN_PASSWORD: 'prodpass' },
+  });
+  assert.equal(fromEnv.email, 'boss@example.com');
+  assert.equal(fromEnv.password, 'prodpass');
+  assert.equal(fromEnv.isDefault, false);
+
+  const defaults = resolveAdminCredentials({ env: {} });
+  assert.equal(defaults.email, DEV_ADMIN_EMAIL);
+  assert.equal(defaults.password, DEV_ADMIN_PASSWORD);
+  assert.equal(defaults.isDefault, true);
+
+  assert.throws(
+    () => resolveAdminCredentials({ env: { NODE_ENV: 'production' } }),
+    /ADMIN_PASSWORD must be set/
+  );
+  const prod = resolveAdminCredentials({ env: { NODE_ENV: 'production', ADMIN_PASSWORD: 'prodpass' } });
+  assert.equal(prod.isDefault, false);
+});
+
+test('seed: auto-seed is create-only and never overwrites a changed password', () => {
+  const db = initDb(':memory:');
+  const store = createStore(db);
+  const first = ensureAdminSeed(store, { adminEmail: 'boot@example.com', adminPassword: 'bootpass' });
+  assert.equal(first.action, 'created');
+  assert.equal(first.user.role, 'admin');
+
+  store.updateUserAdmin(first.user.id, {
+    name: first.user.name,
+    passwordHash: hashPassword('changedpass'),
+    role: 'admin',
+  });
+  assert.equal(ensureAdminSeed(store, { adminEmail: 'boot@example.com', adminPassword: 'bootpass' }), null);
+  const user = store.getUserByEmail('boot@example.com');
+  assert.equal(verifyPassword('changedpass', user.password_hash), true);
+  assert.equal(verifyPassword('bootpass', user.password_hash), false);
+
+  assert.equal(ensureAdminSeed(store, { adminAutoSeed: false }), null);
+  db.close();
+});
+
+test('seed: server boot creates the documented admin and admin login can simulate', async () => {
+  const srv = await startTestServer();
+  try {
+    const seeded = srv.store.getUserByEmail(DEV_ADMIN_EMAIL);
+    assert.ok(seeded, 'admin account created on boot');
+    assert.equal(seeded.role, 'admin');
+
+    const login = await request(srv.baseUrl, 'POST', '/api/auth/login', {
+      body: { email: DEV_ADMIN_EMAIL, password: DEV_ADMIN_PASSWORD },
+    });
+    assert.equal(login.status, 200);
+    assert.equal(login.data.user.role, 'admin');
+    assert.ok(login.data.token);
+
+    const simulate = await request(srv.baseUrl, 'POST', '/api/matches/demo/simulate', {
+      token: login.data.token,
+      body: {},
+    });
+    assert.equal(simulate.status, 201);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('seed: production auto-seed without ADMIN_PASSWORD creates no admin and does not throw', () => {
+  const db = initDb(':memory:');
+  const store = createStore(db);
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevAdminPassword = process.env.ADMIN_PASSWORD;
+  const warnings = [];
+  const originalWarn = console.warn;
+  process.env.NODE_ENV = 'production';
+  delete process.env.ADMIN_PASSWORD;
+  console.warn = (...args) => warnings.push(args.join(' '));
+  try {
+    let result;
+    assert.doesNotThrow(() => {
+      result = ensureAdminSeed(store, { adminEmail: 'prod-boot@example.com', adminPassword: '' });
+    });
+    assert.equal(result, null);
+    assert.equal(store.getUserByEmail('prod-boot@example.com'), null);
+    assert.ok(warnings.some((w) => /ADMIN_PASSWORD must be set/.test(w)));
+  } finally {
+    console.warn = originalWarn;
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = prevNodeEnv;
+    if (prevAdminPassword === undefined) delete process.env.ADMIN_PASSWORD; else process.env.ADMIN_PASSWORD = prevAdminPassword;
+    db.close();
+  }
+});

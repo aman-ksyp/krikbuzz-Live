@@ -23,6 +23,17 @@ npm start            # http://localhost:3000
 
 Open http://localhost:3000 on a phone or narrow window. The `demo` match starts automatically.
 
+### Admin account
+
+On first boot the configured admin account is created if it does not exist yet (`ADMIN_EMAIL`, default `admin@krikbuzz.local`; `ADMIN_PASSWORD`, required in production). To change the role or rotate the password, run:
+
+```bash
+npm run seed                                        # create or update the configured admin
+npm run seed -- admin@example.com new-password      # or pass credentials explicitly
+```
+
+`npm run seed` uses the existing scrypt hashing and promotes an existing account with the same email to `admin`. Local development without `ADMIN_PASSWORD` falls back to the documented default (`admin@krikbuzz.local` / `admin123`); production refuses to seed without `ADMIN_PASSWORD`. Set `ADMIN_AUTO_SEED=false` to disable first-boot creation.
+
 ### Environment
 
 Copy `.env.example` to `.env` (optional — all settings have defaults). Key settings:
@@ -33,6 +44,8 @@ Copy `.env.example` to `.env` (optional — all settings have defaults). Key set
 | `AI_PROVIDER` | `mock` | `mock` (offline deterministic) or `openai-compatible` |
 | `AI_BASE_URL` / `AI_API_KEY` / `AI_MODEL` | — | Works with Gemini, Groq, OpenRouter, OpenAI |
 | `SIMULATOR_INTERVAL_MS` | `2500` | Ball cadence for match `demo` (≤ 3000) |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `admin@krikbuzz.local` / dev default | Admin seeded on first boot and by `npm run seed`; `ADMIN_PASSWORD` required in production |
+| `ADMIN_AUTO_SEED` | `true` | Create the admin on boot when missing (never updates existing accounts) |
 
 ## Tests
 

@@ -60,4 +60,5 @@ Use this to locate files without scanning the repo.
 ## Scripts
 | File | Purpose |
 |---|---|
-| `scripts/seed.js` | create admin user + demo match |
+| `scripts/seed.js` | create or update admin user + demo match (`npm run seed`) |
+| `src/seed.js` | admin seed helpers: credentials, create-or-update, first-boot auto-seed |

@@ -1,13 +1,13 @@
 # CURRENT_STATE
 
-**Phase**: v1.2.0 - P0 Fix #1 and P0 Fix #2 done (P0 Fix #2 uncommitted, awaiting review).
+**Phase**: v1.3.0 - Chunk 3 admin seed implemented (uncommitted, awaiting review). P0 Fix #1/Fix #2 committed (`3c4c627`, `c76571b`).
 **Last updated**: 2026-12-23
 
 ## Verification status
 | Check | Result |
 |---|---|
 | `npm install` | 70 packages, 0 vulnerabilities |
-| `npm run test:unit` | 24/24 pass |
+| `npm run test:unit` | 29/29 pass |
 | `npm test` (contract + WS) | 13/13 pass |
 | WS 50-client fan-out < 1 s | pass |
 | WS reconnect replay (`since`) | pass |
@@ -27,6 +27,7 @@ See `docs/KNOWN_ISSUES.md`. No Redis scale-out yet (single process).
 
 ## Run
 ```bash
-npm start        # http://localhost:3000  (demo match auto-starts)
+npm start        # http://localhost:3000  (demo match auto-starts; admin auto-seeded on first boot)
+npm run seed     # create or update the admin account
 npm test
 ```

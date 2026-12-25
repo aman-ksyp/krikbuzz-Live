@@ -5,7 +5,11 @@
 npm install          # one-time
 npm test             # unit + contract (real HTTP + WS)
 npm run test:unit    # pure unit tests only
+npm run seed         # create or update the admin account + demo match
 ```
+
+## Admin seed
+`src/seed.js` holds `resolveAdminCredentials`, `seedAdmin` (create or update, existing scrypt hashing, role `admin`) and `ensureAdminSeed` (first-boot create-only). `scripts/seed.js` / `npm run seed` uses them; `createServer()` calls `ensureAdminSeed(store, serverConfig)`.
 
 ## What is covered
 
@@ -23,6 +27,7 @@ Starts the server on an ephemeral port with a temp DB, then:
 - Signup → token → login → `me`; role escalation rejected.
 - `GET /api/matches` includes `demo`.
 - `POST /api/matches/demo/simulate` forbidden for fan, allowed for admin; appends ball with increasing `seq`.
+- Admin seed (unit suite): create admin with hashed password + role, promote existing fan and rotate password, env/default/production credential rules, first-boot auto-seed create-only, admin login + simulate through the real server.
 - `GET /api/matches/demo/balls?since=<seq>` returns only balls after `seq`, ascending.
 - WebSocket `/ws?matchId=demo&since=0`: receives replay then live `type: "ball"` with increasing `seq` within 1 s.
 - Predictions: lock (423) after over starts, duplicate (409), scoring updates leaderboard.
