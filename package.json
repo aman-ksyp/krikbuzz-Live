@@ -9,6 +9,7 @@
     "dev": "node --watch src/server.js",
     "test": "node tests/contract.test.js",
     "test:unit": "node tests/unit.test.js",
+    "seed": "node scripts/seed.js",
     "simulate": "node scripts/seed.js"
   },
   "engines": {

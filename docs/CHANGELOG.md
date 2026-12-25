@@ -31,3 +31,13 @@
 - `isOverOpen` validates against `predictionTarget`; `currentOverIndex` is kept as a backward-compatible alias.
 - `GET /api/matches/:id/predictions/current` derives `{ innings, over, open }` from `predictionTarget`; response shape unchanged (`buckets`/`myPrediction` still returned; documented `lockAt` removed from docs).
 - Client refreshes prediction state on every ball (the target advances on the next over's first ball), not only at over end.
+
+## [1.3.0] - Chunk 3: admin seed setup (uncommitted)
+### Added
+- `src/seed.js`: `resolveAdminCredentials`, `seedAdmin` (create-or-update admin with existing scrypt hashing and role `admin`), `ensureAdminSeed` (first-boot create-only).
+- `store.updateUserAdmin` and env config `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_AUTO_SEED` (default true); `.env.example`, README and `docs/TESTING.md` updated.
+- 5 unit tests: create, promote/rotate existing fan, env/production rules, auto-seed create-only, real-server admin login + simulate.
+
+### Changed
+- `scripts/seed.js` now creates or updates the admin, reads env/argv credentials, refuses the default password in production and no longer logs the plaintext password; added `npm run seed` (`npm run simulate` kept as alias).
+- `createServer()` calls `ensureAdminSeed(store, serverConfig)` after `ensureDemoMatch`.

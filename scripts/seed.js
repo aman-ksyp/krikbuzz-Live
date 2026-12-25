@@ -1,35 +1,33 @@
 'use strict';
 
 /**
- * Seed script: creates an admin user and the demo match.
+ * Seed script: creates or updates an admin user and ensures the demo match.
  * Usage: node scripts/seed.js [adminEmail] [adminPassword]
+ * Credentials fall back to ADMIN_EMAIL / ADMIN_PASSWORD, then (non-production
+ * only) the documented local development default.
  */
 const config = require('../src/config');
 const { initDb } = require('../src/db');
 const { createStore } = require('../src/store');
-const { hashPassword } = require('../src/auth');
 const { ensureDemoMatch } = require('../src/server');
+const { resolveAdminCredentials, seedAdmin } = require('../src/seed');
 
-const email = (process.argv[2] || 'admin@krikbuzz.local').toLowerCase();
-const password = process.argv[3] || 'admin123';
+const credentials = resolveAdminCredentials({
+  email: process.argv[2] || config.adminEmail,
+  password: process.argv[3] || config.adminPassword,
+});
 
 const db = initDb(config.dbPath);
 const store = createStore(db);
 
-ensureDemoMatch(store);
-
-let admin = store.getUserByEmail(email);
-if (!admin) {
-  admin = store.createUser({
-    email,
-    name: 'Admin',
-    passwordHash: hashPassword(password),
-    role: 'admin',
-  });
-  console.log(`Created admin ${email} (password: ${password})`);
-} else {
-  console.log(`Admin ${email} already exists`);
+try {
+  ensureDemoMatch(store);
+  const { action } = seedAdmin(store, credentials);
+  console.log(action === 'created' ? `Created admin ${credentials.email}` : `Updated admin ${credentials.email}`);
+  if (credentials.isDefault) {
+    console.log('Using the documented development default password (set ADMIN_PASSWORD to override).');
+  }
+  console.log(`Match "${config.simulatorMatchId}" ready. Start server with: npm start`);
+} finally {
+  db.close();
 }
-
-console.log(`Match "${config.simulatorMatchId}" ready. Start server with: npm start`);
-db.close();

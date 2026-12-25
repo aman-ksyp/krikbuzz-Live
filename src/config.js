@@ -32,6 +32,10 @@ const config = {
 
   chatRateLimit: { max: 5, windowMs: 10 * 1000 },
   replayLimit: 500,
+
+  adminEmail: (process.env.ADMIN_EMAIL || 'admin@krikbuzz.local').toLowerCase(),
+  adminPassword: process.env.ADMIN_PASSWORD || '',
+  adminAutoSeed: toBool(process.env.ADMIN_AUTO_SEED, true),
 };
 
 module.exports = config;

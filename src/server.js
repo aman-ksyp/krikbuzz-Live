@@ -10,6 +10,7 @@ const { createAI } = require('./ai');
 const { createMatchService } = require('./services/matchService');
 const { createSimulator } = require('./services/simulator');
 const { createApp } = require('./app');
+const { ensureAdminSeed } = require('./seed');
 
 function ensureDemoMatch(store) {
   if (!store.getMatch(config.simulatorMatchId)) {
@@ -32,6 +33,7 @@ function createServer({ dbPath = config.dbPath, startSimulator = config.simulato
   const simulator = createSimulator({ matchService, store, config: serverConfig });
 
   ensureDemoMatch(store);
+  ensureAdminSeed(store, serverConfig);
 
   const app = createApp({ store, auth, matchService, simulator, ai });
   const server = http.createServer(app);

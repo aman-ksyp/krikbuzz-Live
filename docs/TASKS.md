@@ -18,6 +18,7 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked
 - [x] Smoke test live server + simulator
 - [x] P0 Fix #1: simulator innings lifecycle (10 wickets / over limit / chase target, auto-restart)
 - [x] P0 Fix #2: prediction window availability (upcoming-over target open during the over before it; canonical `predictionTarget` shared by route + `isOverOpen`; client refresh per ball; 24 unit + 13 contract tests passing)
+- [~] Chunk 3: admin seed create-or-update + first-boot auto-seed (`src/seed.js`, `scripts/seed.js`, `store.updateUserAdmin`, config/env, tests; uncommitted, awaiting review — 29 unit + 13 contract passing)
 
 ## Good to have
 - [ ] G1 Redis pub/sub scale-out
@@ -29,5 +30,7 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked
 - [ ] Voice "Ask the match"
 
 ## Next up
-1. Add innings-end summary (G2).
-2. Add Redis adapter behind an env flag (G1).
+1. Review and commit Chunk 3 (admin seed) after approval.
+2. Add innings-end summary (G2).
+3. Add Redis adapter behind an env flag (G1).
+4. Add admin match-creation endpoint.

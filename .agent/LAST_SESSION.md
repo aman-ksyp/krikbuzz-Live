@@ -1,27 +1,28 @@
 # LAST_SESSION
 
-## Session: P0 Fix #2 - prediction window availability
+## Session: Chunk 3 - admin seed setup (uncommitted, awaiting review)
 **Date**: current session
 
 ### Completed work
-- Root cause confirmed: `isOverOpen` accepted an over only before its first ball, and `GET /predictions/current` only reported an open over in the gap after the previous over closed, while the simulator bowls every 2.5 s → ~27% availability.
-- Added `MatchService.predictionTarget(matchId)` as the single canonical target: the upcoming over, `{ innings, over, open }`, open for the whole over before it and locked on the target over's first ball (legal or illegal). Over-limit edges: innings-1 target at `MATCH_MAX_OVERS` rolls to chase over 0; innings-2 target at `maxOvers`, a completed or unknown match returns `open:false`.
-- `isOverOpen` now validates against `predictionTarget`; `currentOverIndex` kept as a backward-compatible alias; exported `predictionTarget`.
-- `GET /api/matches/:id/predictions/current` derives `{ innings, over, open }` from `predictionTarget`; response shape otherwise unchanged (`buckets`, `myPrediction`). `POST /predictions` and its 400/409/423 rules unchanged.
-- Client `public/app.js` refreshes prediction state on every ball (target advances on the next over's first ball), leaderboard still refreshes at over end.
-- Added 5 unit tests + 2 contract tests (window open/lock, over transitions, chase transition at over limit / all-out, partial-over scoring, late-prediction rejection).
-- Verified: `npm run test:unit` 24/24 pass; `npm test` 13/13 pass; live `createServer()` probes: fast cadence 82.9% open, 60 ms cadence 295 samples 99.7% open with 1 match completion; `git diff --check` clean (only LF/CRLF warnings).
+- Root cause: `data/` is gitignored so a fresh DB had no admin; `scripts/seed.js` was manual, create-only (never updated role/password) and hardcoded credentials; `npm start` never seeded an admin -> `/api/auth/login` returned 401 for the documented admin.
+- Added `src/seed.js`: `resolveAdminCredentials` (explicit arg -> `ADMIN_EMAIL`/`ADMIN_PASSWORD` -> documented dev default only when `NODE_ENV !== 'production'`; production without `ADMIN_PASSWORD` throws), `seedAdmin` (create or update admin using existing `hashPassword`/scrypt, role `admin`), `ensureAdminSeed` (first-boot create-only, never overwrites existing accounts).
+- `src/store.js`: new `updateUserAdmin(id, { name, passwordHash, role })` using existing `users` columns (no schema change).
+- `scripts/seed.js`: creates or updates the admin, reads argv/env credentials, no plaintext password log; `package.json` adds `seed` (keeps `simulate` alias).
+- `src/config.js`: `adminEmail`, `adminPassword`, `adminAutoSeed` (default true). `src/server.js`: `createServer()` calls `ensureAdminSeed(store, serverConfig)` after `ensureDemoMatch`.
+- 5 new unit tests (create, promote/rotate existing fan, env/production rules, auto-seed create-only, admin login + simulate through real server).
+- Verified: `npm run test:unit` 29/29 pass; `npm test` 13/13 pass; temp-DB probes: `node scripts/seed.js` created admin, second run updated, existing fan promoted with old password rejected, production without `ADMIN_PASSWORD` exits 1.
 
 ### Files touched
-- `src/services/matchService.js`, `src/routes/matches.js`, `public/app.js`
-- `tests/unit.test.js`, `tests/contract.test.js`
-- `docs/API_REFERENCE.md`, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md` (D-004, D-008, new D-009), `docs/KNOWN_ISSUES.md`, `docs/TASKS.md`, `docs/CHANGELOG.md`
-- `.agent/CURRENT_STATE.md`, `.agent/NEXT_STEPS.md`, `.agent/LAST_SESSION.md`
+- `src/seed.js` (new), `src/store.js`, `src/config.js`, `src/server.js`, `scripts/seed.js`, `package.json`
+- `tests/unit.test.js` (+5 tests)
+- `README.md`, `.env.example`, `docs/TESTING.md`, `docs/KNOWN_ISSUES.md`, `docs/TASKS.md`, `docs/CHANGELOG.md`, `docs/DECISIONS.md` (D-010)
+- `.agent/CURRENT_STATE.md`, `.agent/NEXT_STEPS.md`, `.agent/LAST_SESSION.md`, `.agent/FILE_INDEX.md`, `.agent/MODULE_STATUS.md`
 
 ### Pending / blockers
-- P0 Fix #2 changes are uncommitted (no stage/commit/push per instructions).
-- Untracked files left untouched: `docs/PROJECT_AUDIT.md`, `docs/reviews/`, `docs/source-notes.md`.
-- Remaining audit items: P0 #3 admin user flow; G1 Redis, G2 AI innings summary.
+- Chunk 3 changes are uncommitted (no stage/commit/push per instructions).
+- Untracked audit files untouched: `docs/PROJECT_AUDIT.md`, `docs/reviews/`, `docs/source-notes.md`.
+- Remaining: G1 Redis, G2 AI innings summary, admin match-creation endpoint.
+- Note: `src/seed.js` uses existing `hashPassword` (scrypt); no auth route or token format changed. Auto-seed creates the admin on first boot for any fresh DB, including tests that use `createServer()`.
 
 ### Exact next step
-Wait for review/approval of P0 Fix #2, then stage only the 5 modified files + updated docs and commit as `fix: prediction window availability`.
+Wait for review/approval of Chunk 3, then stage only the Chunk 3 files and commit.
