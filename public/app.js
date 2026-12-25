@@ -191,11 +191,10 @@ function addBall(ball, score) {
   else restoreScoreFromBalls();
   renderScore();
   renderFeed();
-  if (ball.legal && ball.ballInOver >= 6) {
-    loadLeaderboard();
-    loadPredictionState();
-  }
-  if (!ball.legal || ball.ballInOver >= 6) loadPredictionState();
+  if (ball.legal && ball.ballInOver >= 6) loadLeaderboard();
+  // The open prediction target advances on the next over's first ball, so refresh
+  // the prediction panel on every delivery instead of only at over boundaries.
+  loadPredictionState();
 }
 
 /* Local scoreboard fallback if the server didn't attach one (replay path). */

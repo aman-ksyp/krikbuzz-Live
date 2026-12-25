@@ -80,24 +80,10 @@ function createMatchRoutes({ store, auth, matchService, simulator, ai }) {
   router.get('/matches/:id/predictions/current', auth.optionalAuth, (req, res) => {
     const match = store.getMatch(req.params.id);
     if (!match) return res.status(404).json({ error: 'Match not found' });
-    const balls = store.getBalls(match.id);
-    const last = balls[balls.length - 1];
-    let innings = match.current_innings;
-    let over = match.current_over;
-    let open = true;
-    if (last) {
-      // An illegal ball (wide/no-ball) does not end the over; the over stays in progress.
-      const inProgress = !last.legal || last.ballInOver < 6;
-      if (inProgress) {
-        innings = last.innings;
-        over = last.over;
-        open = false; // over has started
-      } else {
-        innings = last.innings;
-        over = last.over + 1;
-        open = true;
-      }
-    }
+    const target = matchService.predictionTarget(match.id);
+    const innings = target ? target.innings : match.current_innings;
+    const over = target ? target.over : match.current_over;
+    const open = target ? target.open : false;
     const myPrediction = req.user ? store.getPrediction(match.id, req.user.id, innings, over) : null;
     res.json({ innings, over, open, buckets: BUCKETS, myPrediction });
   });

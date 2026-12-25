@@ -40,7 +40,7 @@
 
 1. Simulator or `POST /api/matches/:id/simulate` creates a delivery.
 2. `MatchService.appendBall` computes scoring (`runs`, `extras`, `wicket`, `legal`), assigns `seq = lastSeq + 1`, persists atomically, updates innings/scoreboard.
-3. If the ball ends an over → predictions for that over are locked; the over is scored; the new over opens.
+3. Prediction window: the canonical target is the **upcoming** over (MatchService.predictionTarget). It is open for the whole over before it and locks when the target over's first ball is bowled. When the ball ends an over → predictions for that over are scored; the next over is already the open target.
 4. AI commentary is generated from **only the ball record + derived score** (never raw user input), persisted and attached to the broadcast payload.
 5. Hub broadcasts a single JSON message `{ type: "ball", seq, ball, score, ... }` to all sockets in room `matchId`.
 6. Clients render; any missed message is caught up via `since`.

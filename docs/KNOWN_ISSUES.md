@@ -8,3 +8,4 @@
 | 4 | No token revocation | Logout is client-side only | Accept for scope; add session table if needed |
 | 5 | Innings lifecycle fixed (10 wickets, over limit, chase target); AI innings summary still pending | G2 pending | Simulator restart verified by regression tests |
 | 6 | `node:sqlite` emits ExperimentalWarning on some Node versions | Cosmetic | Harmless; suppress in start script if noisy |
+| 7 | Prediction target is the upcoming over; if the simulator cadence is very fast a fan still has roughly one over of real time | Low - window open for the whole preceding over (~99% of samples at default cadence) | Revisit if a pause window is added |

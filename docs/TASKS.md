@@ -17,6 +17,7 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked
 - [x] Tests (unit + contract) — 17 unit + 11 contract passing
 - [x] Smoke test live server + simulator
 - [x] P0 Fix #1: simulator innings lifecycle (10 wickets / over limit / chase target, auto-restart)
+- [x] P0 Fix #2: prediction window availability (upcoming-over target open during the over before it; canonical `predictionTarget` shared by route + `isOverOpen`; client refresh per ball; 24 unit + 13 contract tests passing)
 
 ## Good to have
 - [ ] G1 Redis pub/sub scale-out

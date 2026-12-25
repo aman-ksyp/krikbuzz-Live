@@ -267,6 +267,185 @@ test('predictions: lock after over starts, one per fan per over, scored at over 
   assert.equal(next.data.over, 1);
 });
 
+test('predictions: window stays open mid-over via HTTP and rejects late predictions', async () => {
+  srv.store.createMatch({ id: 'predwin', title: 'Pred Window', teamA: 'IND', teamB: 'AUS' });
+  const fanA = await signup(srv.baseUrl, 'Window A');
+  const fanB = await signup(srv.baseUrl, 'Window B');
+  const fanC = await signup(srv.baseUrl, 'Window C');
+
+  const first = await request(srv.baseUrl, 'GET', '/api/matches/predwin/predictions/current', { token: fanA.token });
+  assert.equal(first.status, 200);
+  assert.deepEqual(
+    { innings: first.data.innings, over: first.data.over, open: first.data.open },
+    { innings: 1, over: 0, open: true },
+  );
+
+  // Predict over 0 -> 6-10 before it starts.
+  const p0 = await request(srv.baseUrl, 'POST', '/api/matches/predwin/predictions', {
+    token: fanA.token,
+    body: { innings: 1, over: 0, bucket: '6-10' },
+  });
+  assert.equal(p0.status, 201);
+
+  // First ball of over 0 (4 runs): over 0 locks, over 1 becomes the open target.
+  await srv.matchService.appendBall('predwin', { batsman: 'A', bowler: 'X', runs: 4, innings: 1, over: 0, ballInOver: 1 });
+  const midOver = await request(srv.baseUrl, 'GET', '/api/matches/predwin/predictions/current', { token: fanA.token });
+  assert.deepEqual(
+    { innings: midOver.data.innings, over: midOver.data.over, open: midOver.data.open },
+    { innings: 1, over: 1, open: true },
+  );
+  assert.equal(midOver.data.myPrediction, null, 'over 1 has not been predicted yet');
+
+  // Fan A predicts the upcoming over while over 0 is still being bowled.
+  const p1a = await request(srv.baseUrl, 'POST', '/api/matches/predwin/predictions', {
+    token: fanA.token,
+    body: { innings: 1, over: 1, bucket: '0-5' },
+  });
+  assert.equal(p1a.status, 201);
+  const dup = await request(srv.baseUrl, 'POST', '/api/matches/predwin/predictions', {
+    token: fanA.token,
+    body: { innings: 1, over: 1, bucket: '11+' },
+  });
+  assert.equal(dup.status, 409, 'one prediction per fan per over');
+
+  // Over 0 has started -> 423; an over that is not the current target -> 423.
+  const started = await request(srv.baseUrl, 'POST', '/api/matches/predwin/predictions', {
+    token: fanB.token,
+    body: { innings: 1, over: 0, bucket: '0-5' },
+  });
+  assert.equal(started.status, 423);
+  const tooFar = await request(srv.baseUrl, 'POST', '/api/matches/predwin/predictions', {
+    token: fanB.token,
+    body: { innings: 1, over: 2, bucket: '0-5' },
+  });
+  assert.equal(tooFar.status, 423);
+
+  // Over 1 stays open through the middle of over 0 (balls 2..5).
+  await srv.matchService.appendBall('predwin', { batsman: 'A', bowler: 'X', runs: 0, innings: 1, over: 0, ballInOver: 2 });
+  await srv.matchService.appendBall('predwin', { batsman: 'A', bowler: 'X', runs: 0, innings: 1, over: 0, ballInOver: 3 });
+  await srv.matchService.appendBall('predwin', { batsman: 'A', bowler: 'X', runs: 0, innings: 1, over: 0, ballInOver: 4 });
+  await srv.matchService.appendBall('predwin', { batsman: 'A', bowler: 'X', runs: 0, innings: 1, over: 0, ballInOver: 5 });
+  const stillOpen = await request(srv.baseUrl, 'GET', '/api/matches/predwin/predictions/current', { token: fanB.token });
+  assert.deepEqual(
+    { over: stillOpen.data.over, open: stillOpen.data.open },
+    { over: 1, open: true },
+  );
+  const p1b = await request(srv.baseUrl, 'POST', '/api/matches/predwin/predictions', {
+    token: fanB.token,
+    body: { innings: 1, over: 1, bucket: '11+' },
+  });
+  assert.equal(p1b.status, 201, 'prediction for the upcoming over accepted mid-over');
+
+  // 6th legal ball of over 0 (2 runs -> over total 6): over 0 closes, over 1 stays the target.
+  await srv.matchService.appendBall('predwin', { batsman: 'A', bowler: 'X', runs: 2, innings: 1, over: 0, ballInOver: 6 });
+  const afterOver = await request(srv.baseUrl, 'GET', '/api/matches/predwin/predictions/current', { token: fanC.token });
+  assert.deepEqual(
+    { innings: afterOver.data.innings, over: afterOver.data.over, open: afterOver.data.open },
+    { innings: 1, over: 1, open: true },
+  );
+
+  // First ball of over 1 starts it -> late prediction for over 1 rejected, over 2 opens.
+  await srv.matchService.appendBall('predwin', { batsman: 'A', bowler: 'X', runs: 0, innings: 1, over: 1, ballInOver: 1 });
+  const late = await request(srv.baseUrl, 'POST', '/api/matches/predwin/predictions', {
+    token: fanC.token,
+    body: { innings: 1, over: 1, bucket: '0-5' },
+  });
+  assert.equal(late.status, 423);
+  const p2 = await request(srv.baseUrl, 'POST', '/api/matches/predwin/predictions', {
+    token: fanC.token,
+    body: { innings: 1, over: 2, bucket: '6-10' },
+  });
+  assert.equal(p2.status, 201);
+
+  // Over 1 is bowled for 0 runs -> fan A (predicted 0-5) scores 10, fan B (11+) scores 0.
+  for (let i = 2; i <= 6; i++) {
+    await srv.matchService.appendBall('predwin', { batsman: 'A', bowler: 'X', runs: 0, innings: 1, over: 1, ballInOver: i });
+  }
+  const lb = await request(srv.baseUrl, 'GET', '/api/matches/predwin/leaderboard');
+  const byName = Object.fromEntries(lb.data.leaderboard.map((r) => [r.name, r]));
+  assert.equal(byName['Window A'].points, 20, 'over 0 exact (6-10) + over 1 exact (0-5)');
+  assert.equal(byName['Window A'].correct, 2);
+  assert.equal(byName['Window B'].points, 0);
+});
+
+test('predictions: chase transition, partial-over scoring and completed match at server level', async () => {
+  const baseConfig = require('../src/config');
+  const srv2 = await startTestServer({ config: { ...baseConfig, matchMaxOvers: 1 } });
+  try {
+    assert.equal(srv2.matchService.maxOvers, 1);
+    srv2.store.createMatch({ id: 'predchase', title: 'Pred Chase', teamA: 'IND', teamB: 'AUS' });
+    const fan = await signup(srv2.baseUrl, 'Chase Fan');
+
+    // Innings 1 over 0 is open before any ball.
+    const first = await request(srv2.baseUrl, 'GET', '/api/matches/predchase/predictions/current', { token: fan.token });
+    assert.equal(first.data.open, true);
+    assert.equal(first.data.innings, 1);
+    assert.equal(first.data.over, 0);
+
+    const pInn1 = await request(srv2.baseUrl, 'POST', '/api/matches/predchase/predictions', {
+      token: fan.token,
+      body: { innings: 1, over: 0, bucket: '0-5' },
+    });
+    assert.equal(pInn1.status, 201);
+
+    // Innings 1's only over (MATCH_MAX_OVERS=1): 6 runs -> target 7.
+    for (let i = 1; i <= 6; i++) {
+      await srv2.matchService.appendBall('predchase', { batsman: 'A', bowler: 'X', runs: 1, innings: 1, over: 0, ballInOver: i });
+      if (i === 1) {
+        // During innings 1's final over the next over to be bowled is the chase's first.
+        const mid = await request(srv2.baseUrl, 'GET', '/api/matches/predchase/predictions/current', { token: fan.token });
+        assert.deepEqual(
+          { innings: mid.data.innings, over: mid.data.over, open: mid.data.open },
+          { innings: 2, over: 0, open: true },
+        );
+        const lateInn1 = await request(srv2.baseUrl, 'POST', '/api/matches/predchase/predictions', {
+          token: fan.token,
+          body: { innings: 1, over: 0, bucket: '0-5' },
+        });
+        assert.equal(lateInn1.status, 409, 'already predicted innings 1 over 0');
+      }
+    }
+
+    // Innings 1 closed at the over limit -> chase over 0 is the open target.
+    const chase = await request(srv2.baseUrl, 'GET', '/api/matches/predchase/predictions/current', { token: fan.token });
+    assert.deepEqual(
+      { innings: chase.data.innings, over: chase.data.over, open: chase.data.open },
+      { innings: 2, over: 0, open: true },
+    );
+
+    const pChase = await request(srv2.baseUrl, 'POST', '/api/matches/predchase/predictions', {
+      token: fan.token,
+      body: { innings: 2, over: 0, bucket: '0-5' },
+    });
+    assert.equal(pChase.status, 201);
+
+    // Chase ball 1: 6 runs -> one short of the 7-run target; the match is on its
+    // final over, so no further prediction window exists.
+    await srv2.matchService.appendBall('predchase', { batsman: 'A', bowler: 'X', runs: 6, innings: 2, over: 0, ballInOver: 1 });
+    const finalOver = await request(srv2.baseUrl, 'GET', '/api/matches/predchase/predictions/current', { token: fan.token });
+    assert.equal(finalOver.data.open, false);
+    const beyond = await request(srv2.baseUrl, 'POST', '/api/matches/predchase/predictions', {
+      token: fan.token,
+      body: { innings: 2, over: 1, bucket: '0-5' },
+    });
+    assert.equal(beyond.status, 423);
+
+    // Chase ball 2: 1 run -> target reached mid-over, match completes.
+    await srv2.matchService.appendBall('predchase', { batsman: 'A', bowler: 'X', runs: 1, innings: 2, over: 0, ballInOver: 2 });
+    const done = await request(srv2.baseUrl, 'GET', '/api/matches/predchase/predictions/current', { token: fan.token });
+    assert.equal(done.data.open, false);
+
+    // Partial over (7 runs -> 6-10) scored at match end: over 0 adjacent to 0-5 -> 3 pts,
+    // plus innings 1 over 0 (6 runs -> 6-10) adjacent to 0-5 -> 3 pts.
+    const lb = await request(srv2.baseUrl, 'GET', '/api/matches/predchase/leaderboard');
+    const row = lb.data.leaderboard.find((r) => r.name === 'Chase Fan');
+    assert.equal(row.points, 6);
+    assert.equal(row.total, 2);
+  } finally {
+    await srv2.close();
+  }
+});
+
 test('chat: persists, blocks abuse (422), rate limits (429)', async () => {
   srv.store.createMatch({ id: 'chattest', title: 'Chat Test', teamA: 'IND', teamB: 'AUS' });
   const user = await signup(srv.baseUrl, 'Chatter');

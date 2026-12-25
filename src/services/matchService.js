@@ -219,22 +219,47 @@ function createMatchService({ store, hub, ai, config }) {
     return store.getMatch(matchId);
   }
 
-  /** Is prediction open for a given innings/over? Only before that over's first ball. */
-  function isOverOpen(matchId, innings, over) {
-    const balls = store.getBalls(matchId);
-    return !balls.some((b) => b.innings === innings && b.over === over);
-  }
-
-  function currentOverIndex(matchId) {
+  /**
+   * Canonical prediction window: the upcoming over predictions target, and whether
+   * it is still open.
+   *
+   * The target is always the next over to be bowled and stays open for the whole
+   * over before it. It locks as soon as that over's first ball (legal or not) is
+   * appended, at which point the target advances to the following over, so a
+   * window is open on every live delivery instead of only in the gap between overs.
+   */
+  function predictionTarget(matchId) {
     const match = store.getMatch(matchId);
     if (!match) return null;
-    const balls = store.getBalls(matchId);
-    const last = balls[balls.length - 1];
+    if (match.status === 'completed') {
+      return { innings: match.current_innings, over: match.current_over, open: false };
+    }
+    const last = store.getLastBall(matchId);
     if (!last) return { innings: 1, over: 0, open: true };
-    // Current over that predictions can target: the over after the last closed one,
-    // or the in-progress over (closed for predictions) if any ball bowled.
-    const inProgress = !last.legal || last.ballInOver < 6;
-    return { innings: last.innings, over: last.over, open: !inProgress && last.legal && last.ballInOver >= 6 };
+    if (inningsComplete(matchId, last.innings)) {
+      // Innings 1 is done: the first over of the chase is the open target.
+      if (last.innings === 1) return { innings: 2, over: 0, open: true };
+      return { innings: 2, over: last.over, open: false };
+    }
+    const nextOver = last.over + 1;
+    if (nextOver >= maxOvers) {
+      // This innings has no further over: innings 1 rolls into the chase's first
+      // over, while innings 2 is on its final over and nothing follows it.
+      if (last.innings === 1) return { innings: 2, over: 0, open: true };
+      return { innings: 2, over: last.over, open: false };
+    }
+    return { innings: last.innings, over: nextOver, open: true };
+  }
+
+  /** Is a prediction accepted for a given innings/over? Only the open upcoming over. */
+  function isOverOpen(matchId, innings, over) {
+    const target = predictionTarget(matchId);
+    return !!target && target.open && target.innings === innings && target.over === over;
+  }
+
+  /** Backwards-compatible alias for `predictionTarget`. */
+  function currentOverIndex(matchId) {
+    return predictionTarget(matchId);
   }
 
   return {
@@ -242,6 +267,7 @@ function createMatchService({ store, hub, ai, config }) {
     scoreboard,
     nextSlot,
     isOverOpen,
+    predictionTarget,
     currentOverIndex,
     resetMatch,
     inningsComplete,
