@@ -47,7 +47,11 @@ Copy `.env.example` to `.env` to override defaults. `.env` is loaded automatical
 | `PORT` | `3000` | HTTP + WS port |
 | `TOKEN_SECRET` | dev default | HMAC secret for auth tokens. In `NODE_ENV=production` it must be set explicitly, at least 32 characters, and must not be the dev default (`krikbuzz-dev-secret-change-me`) — startup fails otherwise |
 | `AI_PROVIDER` | `mock` | `mock` (offline deterministic) or `openai-compatible` |
-| `AI_BASE_URL` / `AI_API_KEY` / `AI_MODEL` | — | Works with Gemini, Groq, OpenRouter, OpenAI |
+| `AI_BASE_URL` / `AI_API_KEY` / `AI_MODEL` | — | Works with Gemini, Groq, OpenRouter, OpenAI. Groq GPT-OSS: use `https://api.groq.com/openai/v1`, model `openai/gpt-oss-120b`, and set the optional vars below |
+| `AI_TOKEN_FIELD` | `max_tokens` | Token-limit field sent to the provider. Use `max_completion_tokens` for Groq GPT-OSS reasoning models |
+| `AI_MIN_TOKENS` | `0` | Minimum token budget floor applied to every AI feature (e.g. `256` for GPT-OSS) |
+| `AI_REASONING_EFFORT` | empty | Sent as `reasoning_effort` when non-empty (e.g. `low` for GPT-OSS) |
+| `AI_INCLUDE_REASONING` | unset | Sent as `include_reasoning` when true/false (e.g. `false` for GPT-OSS); omitted by default |
 | `SIMULATOR_INTERVAL_MS` | `2500` | Ball cadence for match `demo` (≤ 3000) |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `admin@krikbuzz.local` / dev default | Admin seeded on first boot and by `npm run seed`; `ADMIN_PASSWORD` required in production |
 | `ADMIN_AUTO_SEED` | `true` | Create the admin on boot when missing (never updates existing accounts) |
