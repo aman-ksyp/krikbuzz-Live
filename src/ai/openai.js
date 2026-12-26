@@ -107,6 +107,7 @@ async function answerQuestion(question, facts) {
       { maxTokens: 120 }
     );
     if (!out) return deterministic;
+    if (out.trim() === mock.refusal()) return { answer: mock.refusal(), grounded: false };
     if (!isGrounded(out, facts)) return deterministic;
     return { answer: out, grounded: true };
   } catch {
