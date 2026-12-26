@@ -450,6 +450,41 @@ test('predictions: chase transition, partial-over scoring and completed match at
   }
 });
 
+test('websocket: chat broadcast delivers persisted message to connected clients', async () => {
+  srv.store.createMatch({ id: 'chatws', title: 'Chat WS', teamA: 'IND', teamB: 'AUS' });
+  const user = await signup(srv.baseUrl, 'LiveFan');
+
+  const ws = new WebSocket(`${srv.wsUrl}/ws?matchId=chatws&since=0`);
+  const collector = collectWs(ws, { timeoutMs: 4000 });
+  await new Promise((resolve, reject) => {
+    ws.once('open', resolve);
+    ws.once('error', reject);
+  });
+  const connected = await collector.waitFor((msgs) => msgs.some((m) => m.type === 'connected'), 2000);
+  assert.equal(connected.done, true, 'ws connected');
+
+  const posted = await request(srv.baseUrl, 'POST', '/api/matches/chatws/chat', {
+    token: user.token,
+    body: { text: 'Live chat works!' },
+  });
+  assert.equal(posted.status, 201);
+
+  const delivered = await collector.waitFor(
+    (msgs) => msgs.some((m) => m.type === 'chat' && m.message && m.message.id === posted.data.message.id),
+    2000
+  );
+  assert.equal(delivered.done, true, 'chat event delivered');
+  const event = collector.messages.find((m) => m.type === 'chat');
+  assert.equal(event.message.text, 'Live chat works!');
+  assert.equal(event.message.userName, posted.data.message.userName);
+  assert.equal(event.message.matchId, 'chatws');
+  ws.close();
+
+  const history = await request(srv.baseUrl, 'GET', '/api/matches/chatws/chat');
+  assert.equal(history.status, 200);
+  assert.ok(history.data.messages.some((m) => m.id === posted.data.message.id));
+});
+
 test('chat: persists, blocks abuse (422), rate limits (429)', async () => {
   srv.store.createMatch({ id: 'chattest', title: 'Chat Test', teamA: 'IND', teamB: 'AUS' });
   const user = await signup(srv.baseUrl, 'Chatter');

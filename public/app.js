@@ -10,6 +10,7 @@ const state = {
   reconnectDelay: 500,
   pred: null,
   chatCount: 0,
+  chatSeen: new Set(),
   match: null,
   summary: null,
 };
@@ -271,6 +272,7 @@ function connectWs() {
   ws.onopen = () => {
     state.reconnectDelay = 500;
     setConn('online', 'Live');
+    loadChat();
   };
   ws.onmessage = (ev) => {
     let msg;
@@ -303,6 +305,8 @@ function connectWs() {
     } else if (msg.type === 'innings_summary') {
       state.summary = msg;
       renderSummary();
+    } else if (msg.type === 'chat') {
+      appendChatItem(msg.message);
     } else if (msg.type === 'match_end') {
       loadPredictionState();
       loadLeaderboard();
@@ -452,6 +456,7 @@ async function loadChat() {
     const list = $('chat-list');
     list.innerHTML = '';
     const items = data.messages || [];
+    state.chatSeen.clear();
     $('chat-empty').hidden = items.length > 0;
     for (const m of items) appendChatItem(m);
   } catch {
@@ -460,6 +465,8 @@ async function loadChat() {
 }
 
 function appendChatItem(m) {
+  if (!m || (m.id != null && state.chatSeen.has(m.id))) return;
+  if (m && m.id != null) state.chatSeen.add(m.id);
   const list = $('chat-list');
   $('chat-empty').hidden = true;
   const li = document.createElement('li');
@@ -571,9 +578,8 @@ async function boot() {
   await Promise.all([loadChat(), loadLeaderboard(), loadPredictionState()]);
   connectWs();
 
-  // Poll leaderboard/chat lightly as a fallback to WS events.
+  // Poll leaderboard lightly as a fallback to WS events.
   setInterval(loadLeaderboard, 15000);
-  setInterval(loadChat, 15000);
 }
 
 boot();
