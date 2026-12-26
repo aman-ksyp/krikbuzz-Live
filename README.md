@@ -14,6 +14,10 @@ A mobile-first **real-time cricket match centre with AI**: live scoreboard, ball
 - **AI** — one-line commentary per ball generated only from structured ball data; grounded Q&A answering only from stored data and refusing unanswerable questions.
 - **Always-live demo** — a ball simulator drives match `demo` forever (a ball at least every 3 s), with a mock AI provider so it runs with zero API keys.
 
+## Requirements
+
+- **Node.js 22.13.0 or newer** (required for the built-in `node:sqlite` module).
+
 ## Quick start
 
 ```bash
