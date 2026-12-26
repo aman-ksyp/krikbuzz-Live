@@ -14,7 +14,7 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked
 - [x] AI service (mock + openai-compatible): commentary, moderation, grounded ask
 - [x] REST routes (contract)
 - [x] Web client (mobile-first)
-- [x] Tests (unit + contract) — 17 unit + 11 contract passing
+- [x] Tests (unit + contract) — 52 unit + 17 contract passing
 - [x] Smoke test live server + simulator
 - [x] P0 Fix #1: simulator innings lifecycle (10 wickets / over limit / chase target, auto-restart) — committed `3c4c627`
 - [x] P0 Fix #2: prediction window availability (upcoming-over target open during the over before it; canonical `predictionTarget` shared by route + `isOverOpen`; client refresh per ball) — committed `c76571b`
@@ -22,9 +22,9 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked
 - [x] Chunk 4: production `TOKEN_SECRET` validation (`src/config.js` `resolveTokenSecret`, `.env.example`/README/docs) — committed `2051ceb`
 - [x] Hotfix 1: atomic ball sequence recovery (`appendBallAtomic`, `MAX(balls.seq)`/`last_seq` inside `BEGIN IMMEDIATE`, completion evaluated before commit, simulator seeds from `getLastBall`) — committed `80e05c3`
 - [x] Chunk 5: auth & AI rate limiting (`src/rateLimit.js` sliding window, login 10/60s, signup 5/60s, ask 10/60s user/IP, chat wired to `config.chatRateLimit`, expired bucket cleanup) — committed `c1198bc`
+- [x] Chunk 8: G2 AI innings-end summary (`buildFacts` innings scope, deterministic mock + facts-only OpenAI summary with exact provider reporting, async `innings_summary` WS event, stale-summary guard on reset, client summary card) — committed `49b98aa`
 
 ## Good to have
-- [x] G2 AI innings summary with 3 highlights (uncommitted, pending review)
 - [ ] G1 Redis pub/sub scale-out
 
 ## Bonus
@@ -35,4 +35,3 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked
 ## Next up
 1. Add Redis adapter behind an env flag (G1).
 2. Add admin match-creation endpoint.
-3. Review and commit G2 AI innings summary.
