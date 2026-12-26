@@ -817,3 +817,339 @@ test('rateLimit: expired timestamps within a bucket are dropped and bucket delet
   assert.equal(runLimiter(limiter, '9.9.9.9').status, 200);
   assert.equal(limiter.bucketCount(), 1);
 });
+
+// ---- Chunk 8: G2 AI innings-end summary ----
+
+const { buildFacts } = require('../src/ai/facts');
+const { createAI } = require('../src/ai/index');
+
+function flush() {
+  return new Promise((resolve) => setTimeout(resolve, 10));
+}
+
+function g2Harness({ aiOverrides = {}, maxOvers = 1 } = {}) {
+  const db = initDb(':memory:');
+  const store = createStore(db);
+  const events = [];
+  const hub = { publish: (matchId, msg) => events.push(msg) };
+  let calls = 0;
+  const baseAi = {
+    commentary: async () => '',
+    summarizeInnings: async (matchId, innings) => {
+      calls += 1;
+      const facts = buildFacts(store, matchId, innings);
+      return { highlights: mockAi.summarizeInnings({ facts }), provider: 'mock' };
+    },
+  };
+  const ai = { ...baseAi, ...aiOverrides };
+  // Re-wrap counting when caller overrides summarizeInnings.
+  if (aiOverrides.summarizeInnings) {
+    const custom = aiOverrides.summarizeInnings;
+    ai.summarizeInnings = async (matchId, innings) => {
+      calls += 1;
+      return custom(matchId, innings);
+    };
+  }
+  const matchService = createMatchService({ store, hub, ai, config: { matchMaxOvers: maxOvers } });
+  return { db, store, hub, ai, matchService, events, calls: () => calls };
+}
+
+test('g2: buildFacts scopes to the requested innings and preserves no-arg behavior', async () => {
+  const { store, matchService } = makeHarness(1);
+  store.createMatch({ id: 'f1', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  await matchService.appendBall('f1', ballInput(0, 1, 1, { batsman: 'Rohit', bowler: 'Starc', runs: 4 }));
+  await matchService.appendBall('f1', ballInput(0, 2, 1, { batsman: 'Rohit', bowler: 'Starc', runs: 1 }));
+  for (let b = 3; b <= 6; b++) await matchService.appendBall('f1', ballInput(0, b, 1));
+
+  const first = buildFacts(store, 'f1', 1);
+  assert.equal(first.innings, 1);
+  assert.equal(first.battingTeam, 'IND');
+  assert.equal(first.ballCount, 6);
+  assert.equal(first.batsmen.length, 1);
+  assert.equal(first.batsmen[0].name, 'Rohit');
+  assert.equal(first.oversSummary.length, 1);
+  assert.equal(first.oversSummary[0].innings, 1);
+
+  // Innings 2 has its own scoped facts (no overlap with innings 1).
+  await matchService.appendBall('f1', ballInput(0, 1, 2, { batsman: 'Smith', bowler: 'Bumrah', runs: 2 }));
+  const second = buildFacts(store, 'f1', 2);
+  assert.equal(second.innings, 2);
+  assert.equal(second.battingTeam, 'AUS');
+  assert.equal(second.ballCount, 1);
+  assert.equal(second.batsmen[0].name, 'Smith');
+  assert.equal(second.score.runs, 2);
+
+  // No-arg still defaults to the match's current innings.
+  const current = buildFacts(store, 'f1');
+  assert.equal(current.innings, 2);
+  assert.equal(current.ballCount, 1);
+});
+
+test('g2: mock.summarizeInnings returns exactly 3 grounded highlights, or null when data is absent', async () => {
+  const { store, matchService } = makeHarness(1);
+  store.createMatch({ id: 'f2', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  assert.equal(mockAi.summarizeInnings({ facts: buildFacts(store, 'f2', 1) }), null);
+
+  for (let b = 1; b <= 6; b++) {
+    await matchService.appendBall('f2', ballInput(0, b, 1, { batsman: 'Rohit', bowler: 'Starc', runs: 1 }));
+  }
+  const facts = buildFacts(store, 'f2', 1);
+  const highlights = mockAi.summarizeInnings({ facts });
+  assert.equal(highlights.length, 3);
+  assert.ok(highlights.every((h) => typeof h === 'string' && h.trim().length > 0));
+  assert.ok(highlights.every((h) => isGrounded(h, facts)), `ungrounded highlight: ${highlights}`);
+  assert.match(highlights[0], /6\/0/);
+});
+
+test('g2: openai provider falls back to deterministic highlights on invented numbers or provider failure', async () => {
+  const { store, matchService } = makeHarness(1);
+  store.createMatch({ id: 'f3', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  for (let b = 1; b <= 6; b++) {
+    await matchService.appendBall('f3', ballInput(0, b, 1, { runs: 1 }));
+  }
+  const facts = buildFacts(store, 'f3', 1);
+  const config = require('../src/config');
+  const openai = require('../src/ai/openai');
+  const prevKey = config.aiApiKey;
+  const prevFetch = global.fetch;
+  const reply = (content) => ({
+    ok: true,
+    json: async () => ({ choices: [{ message: { content } }] }),
+  });
+  config.aiApiKey = 'test-key';
+  try {
+    global.fetch = async () =>
+      reply(
+        JSON.stringify([
+          'IND finished on 6/0 in 1.0 overs.',
+          'Rohit top-scored with 6 runs.',
+          'Run rate was 6.',
+        ])
+      );
+    const ok = await openai.summarizeInnings({ facts });
+    assert.equal(ok.provider, 'openai-compatible');
+    assert.equal(ok.highlights.length, 3);
+    assert.ok(ok.highlights.every((h) => isGrounded(h, facts)));
+
+    global.fetch = async () => reply(JSON.stringify(['Invented 99 runs', 'Also 123 wickets', 'Third highlight']));
+    const invented = await openai.summarizeInnings({ facts });
+    assert.equal(invented.provider, 'mock');
+    assert.equal(invented.highlights.length, 3);
+    assert.ok(invented.highlights.every((h) => isGrounded(h, facts)));
+    assert.ok(!invented.highlights.includes('Invented 99 runs'));
+
+    global.fetch = async () => reply(JSON.stringify(['Only one highlight']));
+    const wrongCount = await openai.summarizeInnings({ facts });
+    assert.equal(wrongCount.provider, 'mock');
+    assert.equal(wrongCount.highlights.length, 3);
+    assert.ok(wrongCount.highlights.every((h) => isGrounded(h, facts)));
+
+    global.fetch = async () => reply('not json');
+    const invalidJson = await openai.summarizeInnings({ facts });
+    assert.equal(invalidJson.provider, 'mock');
+    assert.equal(invalidJson.highlights.length, 3);
+
+    global.fetch = async () => {
+      throw new Error('provider down');
+    };
+    const down = await openai.summarizeInnings({ facts });
+    assert.equal(down.provider, 'mock');
+    assert.equal(down.highlights.length, 3);
+    assert.ok(down.highlights.every((h) => isGrounded(h, facts)));
+  } finally {
+    config.aiApiKey = prevKey;
+    global.fetch = prevFetch;
+  }
+});
+
+test('g2: openai provider reports mock when the API key is missing', async () => {
+  const { store, matchService } = makeHarness(1);
+  store.createMatch({ id: 'f3b', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  for (let b = 1; b <= 6; b++) {
+    await matchService.appendBall('f3b', ballInput(0, b, 1, { runs: 1 }));
+  }
+  const facts = buildFacts(store, 'f3b', 1);
+  const config = require('../src/config');
+  const openai = require('../src/ai/openai');
+  const prevKey = config.aiApiKey;
+  config.aiApiKey = '';
+  try {
+    const res = await openai.summarizeInnings({ facts });
+    assert.equal(res.provider, 'mock');
+    assert.equal(res.highlights.length, 3);
+    assert.ok(res.highlights.every((h) => isGrounded(h, facts)));
+  } finally {
+    config.aiApiKey = prevKey;
+  }
+});
+
+test('g2: facade uses mock provider by default and validates its output', async () => {
+  const { store, matchService } = makeHarness(1);
+  store.createMatch({ id: 'f4', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  assert.equal(await createAI({ store }).summarizeInnings('f4', 1), null);
+  for (let b = 1; b <= 6; b++) {
+    await matchService.appendBall('f4', ballInput(0, b, 1, { runs: 1 }));
+  }
+  const config = require('../src/config');
+  const prevProvider = config.aiProvider;
+  config.aiProvider = 'mock';
+  try {
+    const res = await createAI({ store }).summarizeInnings('f4', 1);
+    assert.equal(res.provider, 'mock');
+    assert.equal(res.highlights.length, 3);
+    assert.ok(res.highlights.every((h) => isGrounded(h, buildFacts(store, 'f4', 1))));
+  } finally {
+    config.aiProvider = prevProvider;
+  }
+});
+
+test('g2: appendBall publishes one innings_summary after innings_end and survives provider failure', async () => {
+  const h = g2Harness({ maxOvers: 1 });
+  h.store.createMatch({ id: 's1', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  for (let b = 1; b <= 6; b++) {
+    await h.matchService.appendBall('s1', ballInput(0, b, 1, { runs: 1 }));
+  }
+  await flush();
+  const endIdx = h.events.findIndex((e) => e.type === 'innings_end');
+  const sumIdx = h.events.findIndex((e) => e.type === 'innings_summary');
+  assert.ok(endIdx >= 0 && sumIdx > endIdx, 'summary event printed after innings_end');
+  const summary = h.events[sumIdx];
+  assert.equal(summary.innings, 1);
+  assert.equal(summary.seq, 6);
+  assert.equal(summary.provider, 'mock');
+  assert.equal(summary.highlights.length, 3);
+  assert.ok(summary.highlights.every((x) => isGrounded(x, buildFacts(h.store, 's1', 1))));
+  assert.equal(h.calls(), 1);
+});
+
+test('g2: provider failure does not break appendBall or other events', async () => {
+  const h = g2Harness({
+    maxOvers: 1,
+    aiOverrides: {
+      summarizeInnings: async () => {
+        throw new Error('boom');
+      },
+    },
+  });
+  h.store.createMatch({ id: 's2', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  for (let b = 1; b <= 6; b++) {
+    const res = await h.matchService.appendBall('s2', ballInput(0, b, 1));
+    assert.equal(res.ball.seq, b);
+  }
+  await flush();
+  assert.ok(h.events.some((e) => e.type === 'innings_end'));
+  assert.ok(!h.events.some((e) => e.type === 'innings_summary'));
+});
+
+test('g2: harness without ai.summarizeInnings stays safe (no throw, no event)', async () => {
+  const { store, matchService, events } = makeHarness(1);
+  store.createMatch({ id: 's3', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  for (let b = 1; b <= 6; b++) await matchService.appendBall('s3', ballInput(0, b, 1));
+  await flush();
+  assert.ok(events.some((e) => e.type === 'innings_end'));
+  assert.ok(!events.some((e) => e.type === 'innings_summary'));
+});
+
+test('g2: all-out and chase endings emit their own scoped summaries without duplicates', async () => {
+  // All-out in innings 1.
+  const allOut = g2Harness({ maxOvers: 20 });
+  allOut.store.createMatch({ id: 's4', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  for (let i = 0; i < 10; i++) {
+    await allOut.matchService.appendBall(
+      's4',
+      ballInput(Math.floor(i / 6), (i % 6) + 1, 1, { runs: 0, wicket: true })
+    );
+  }
+  await flush();
+  const s4 = allOut.events.filter((e) => e.type === 'innings_summary');
+  assert.equal(s4.length, 1);
+  assert.equal(s4[0].innings, 1);
+  assert.equal(s4[0].score.wickets, 10);
+
+  // Chase completion in innings 2.
+  const chase = g2Harness({ maxOvers: 1 });
+  chase.store.createMatch({ id: 's5', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  for (let b = 1; b <= 6; b++) await chase.matchService.appendBall('s5', ballInput(0, b, 1, { runs: 1 }));
+  await flush();
+  await chase.matchService.appendBall('s5', ballInput(0, 1, 2, { runs: 6 }));
+  await chase.matchService.appendBall('s5', ballInput(0, 2, 2, { runs: 1 }));
+  await flush();
+  const summaries = chase.events.filter((e) => e.type === 'innings_summary');
+  assert.equal(summaries.length, 2);
+  assert.deepEqual(summaries.map((s) => s.innings), [1, 2]);
+  assert.equal(summaries[1].score.runs, 7);
+
+  // Opening a summary for the same match/innings/seq twice is deduplicated.
+  chase.matchService.resetMatch('s5');
+  await chase.matchService.appendBall('s5', ballInput(0, 1, 1, { runs: 1 }));
+  await flush();
+  await chase.matchService.appendBall('s5', ballInput(0, 2, 1, { runs: 1 }));
+  await flush();
+  await chase.matchService.appendBall('s5', ballInput(0, 3, 1, { runs: 1 }));
+  await flush();
+  await chase.matchService.appendBall('s5', ballInput(0, 4, 1, { runs: 1 }));
+  await flush();
+  await chase.matchService.appendBall('s5', ballInput(0, 5, 1, { runs: 1 }));
+  await flush();
+  await chase.matchService.appendBall('s5', ballInput(0, 6, 1, { runs: 1 }));
+  await flush();
+  const afterReset = chase.events.filter((e) => e.type === 'innings_summary' && e.seq > 8);
+  assert.equal(afterReset.length, 1, 'exactly one summary after reset is allowed');
+});
+
+test('g2: resetMatch clears summary dedupe state', async () => {
+  const h = g2Harness({ maxOvers: 1 });
+  h.store.createMatch({ id: 's6', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  for (let b = 1; b <= 6; b++) await h.matchService.appendBall('s6', ballInput(0, b, 1));
+  await flush();
+  assert.equal(h.events.filter((e) => e.type === 'innings_summary').length, 1);
+  h.matchService.resetMatch('s6');
+  for (let b = 1; b <= 6; b++) await h.matchService.appendBall('s6', ballInput(0, b, 1));
+  await flush();
+  assert.equal(h.events.filter((e) => e.type === 'innings_summary').length, 2);
+});
+
+test('g2: resetMatch while a summary is awaiting AI suppresses the stale summary', async () => {
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const h = g2Harness({
+    maxOvers: 1,
+    aiOverrides: {
+      summarizeInnings: async (matchId, innings) => {
+        // Precompute a valid 3-highlight summary before waiting so the result
+        // would be publishable if the reset-version guard were absent.
+        const facts = buildFacts(h.store, matchId, innings);
+        const highlights = mockAi.summarizeInnings({ facts });
+        assert.equal(highlights.length, 3);
+        await gate;
+        return { highlights, provider: 'mock' };
+      },
+    },
+  });
+  h.store.createMatch({ id: 's7', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  for (let b = 1; b <= 6; b++) await h.matchService.appendBall('s7', ballInput(0, b, 1));
+  await flush();
+  assert.equal(h.calls(), 1);
+
+  // Reset while the summary promise is still pending.
+  h.matchService.resetMatch('s7');
+  assert.ok(h.events.some((e) => e.type === 'match_reset'));
+  const resetIdx = h.events.findIndex((e) => e.type === 'match_reset');
+
+  release();
+  await flush();
+  const stale = h.events.filter((e) => e.type === 'innings_summary');
+  assert.equal(stale.length, 0, 'stale summary must not publish after match_reset');
+  assert.ok(!h.events.slice(resetIdx + 1).some((e) => e.type === 'innings_summary'));
+
+  // Normal delivery still works for the fresh cycle after reset.
+  for (let b = 1; b <= 6; b++) await h.matchService.appendBall('s7', ballInput(0, b, 1));
+  await flush();
+  const fresh = h.events.filter((e) => e.type === 'innings_summary');
+  assert.equal(fresh.length, 1);
+  assert.equal(fresh[0].innings, 1);
+  assert.equal(fresh[0].seq, 12);
+  assert.equal(h.calls(), 2);
+});

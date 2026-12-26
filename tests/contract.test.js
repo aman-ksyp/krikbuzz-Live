@@ -625,3 +625,56 @@ test('rate limit: ask allows 10 per 60s (anonymous keyed by IP) then 429, recove
     await s.close();
   }
 });
+
+test('websocket: innings_summary is emitted additively after innings_end without changing existing events', async () => {
+  const baseConfig = require('../src/config');
+  const s = await startTestServer({ config: { ...baseConfig, matchMaxOvers: 1 } });
+  try {
+    s.store.createMatch({ id: 'g2ws', title: 'G2 WS', teamA: 'IND', teamB: 'AUS' });
+    const ws = new WebSocket(`${s.wsUrl}/ws?matchId=g2ws&since=0`);
+    const collector = collectWs(ws, { timeoutMs: 4000 });
+    await collector.waitFor((msgs) => msgs.some((m) => m.type === 'connected'));
+
+    for (let b = 1; b <= 6; b++) {
+      await s.matchService.appendBall('g2ws', {
+        innings: 1,
+        over: 0,
+        ballInOver: b,
+        batsman: 'Rohit',
+        bowler: 'Starc',
+        runs: 1,
+        extras: 0,
+        extraType: null,
+        wicket: false,
+      });
+    }
+
+    await collector.waitFor((msgs) => msgs.some((m) => m.type === 'innings_summary'));
+
+    const ballMsgs = collector.messages.filter((m) => m.type === 'ball');
+    assert.equal(ballMsgs.length, 6);
+    assert.deepEqual(Object.keys(ballMsgs[0]).sort(), ['ball', 'score', 'seq', 'type']);
+
+    const overEnd = collector.messages.find((m) => m.type === 'over_end');
+    assert.ok(overEnd, 'over_end still emitted');
+    assert.deepEqual(Object.keys(overEnd).sort(), ['innings', 'over', 'scored', 'seq', 'total', 'type']);
+
+    const inningsEnd = collector.messages.find((m) => m.type === 'innings_end');
+    assert.ok(inningsEnd, 'innings_end still emitted');
+    assert.deepEqual(
+      Object.keys(inningsEnd).sort(),
+      ['innings', 'nextInnings', 'score', 'seq', 'target', 'type']
+    );
+
+    const summary = collector.messages.find((m) => m.type === 'innings_summary');
+    assert.equal(summary.innings, 1);
+    assert.equal(summary.seq, 6);
+    assert.equal(summary.provider, 'mock');
+    assert.equal(summary.score.runs, 6);
+    assert.equal(summary.highlights.length, 3);
+    assert.ok(summary.highlights.every((h) => typeof h === 'string' && h.trim().length > 0));
+    ws.close();
+  } finally {
+    await s.close();
+  }
+});

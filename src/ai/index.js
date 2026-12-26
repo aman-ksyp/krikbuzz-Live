@@ -50,8 +50,33 @@ function createAI({ store }) {
       return mock.answerQuestion(question, facts);
     },
 
-    getFacts(matchId) {
-      return buildFacts(store, matchId);
+    getFacts(matchId, innings) {
+      return buildFacts(store, matchId, innings);
+    },
+
+    async summarizeInnings(matchId, innings) {
+      const facts = buildFacts(store, matchId, innings);
+      if (!facts || !facts.ballCount) return null;
+      const valid = (list) =>
+        Array.isArray(list) &&
+        list.length === 3 &&
+        list.every((h) => typeof h === 'string' && h.trim() && isGrounded(h, facts));
+      try {
+        if (impl !== mock && typeof impl.summarizeInnings === 'function') {
+          const res = await impl.summarizeInnings({ facts });
+          if (res && valid(res.highlights)) {
+            return {
+              highlights: res.highlights,
+              provider: res.provider === 'openai-compatible' ? 'openai-compatible' : 'mock',
+            };
+          }
+        }
+      } catch {
+        /* fall through */
+      }
+      const fallback = mock.summarizeInnings({ facts });
+      if (!valid(fallback)) return null;
+      return { highlights: fallback, provider: 'mock' };
     },
   };
 }

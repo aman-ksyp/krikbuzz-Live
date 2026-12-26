@@ -6,11 +6,11 @@ const { deriveScoreboard, bucketForOverTotal, overTotal } = require('../scoring'
  * Compute a compact, structured fact sheet from stored data only.
  * Everything an AI answer is allowed to say must be derivable from this.
  */
-function buildFacts(store, matchId) {
+function buildFacts(store, matchId, innings) {
   const match = store.getMatch(matchId);
   if (!match) return null;
   const balls = store.getBalls(matchId);
-  const currentInnings = match.current_innings || 1;
+  const currentInnings = innings || match.current_innings || 1;
   const inningsBalls = balls.filter((b) => b.innings === currentInnings);
   const score = deriveScoreboard(inningsBalls);
   const firstInningsRuns = deriveScoreboard(balls.filter((b) => b.innings === 1)).runs;
@@ -19,7 +19,7 @@ function buildFacts(store, matchId) {
 
   const batsmen = new Map();
   const bowlers = new Map();
-  for (const b of balls) {
+  for (const b of inningsBalls) {
     const bt = batsmen.get(b.batsman) || { name: b.batsman, runs: 0, balls: 0, fours: 0, sixes: 0, outs: 0 };
     bt.runs += b.runs;
     if (b.legal) bt.balls += 1;
@@ -54,7 +54,7 @@ function buildFacts(store, matchId) {
 
   // Over-by-over totals (for "how many runs in over X" style questions).
   const overTotals = new Map();
-  for (const b of balls) {
+  for (const b of inningsBalls) {
     const key = `${b.innings}:${b.over}`;
     if (!overTotals.has(key)) overTotals.set(key, []);
     overTotals.get(key).push(b);

@@ -84,6 +84,9 @@ button, input { font: inherit; color: inherit; }
   .ask { grid-area: ask; }
 }
 
+.summary-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 14px; line-height: 1.4; }
+.summary-list li::marker { color: var(--accent, #6ea8fe); font-weight: 700; }
+
 .card {
   background: linear-gradient(180deg, var(--card), var(--card-2));
   border: 1px solid var(--border);

@@ -24,8 +24,8 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked
 - [x] Chunk 5: auth & AI rate limiting (`src/rateLimit.js` sliding window, login 10/60s, signup 5/60s, ask 10/60s user/IP, chat wired to `config.chatRateLimit`, expired bucket cleanup) — committed `c1198bc`
 
 ## Good to have
+- [x] G2 AI innings summary with 3 highlights (uncommitted, pending review)
 - [ ] G1 Redis pub/sub scale-out
-- [ ] G2 AI innings summary with 3 highlights
 
 ## Bonus
 - [ ] Push notifications for wickets
@@ -33,6 +33,6 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked
 - [ ] Voice "Ask the match"
 
 ## Next up
-1. G2 — AI innings-end summary with 3 highlights.
-2. Add Redis adapter behind an env flag (G1).
-3. Add admin match-creation endpoint.
+1. Add Redis adapter behind an env flag (G1).
+2. Add admin match-creation endpoint.
+3. Review and commit G2 AI innings summary.
