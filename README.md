@@ -40,7 +40,7 @@ npm run seed -- admin@example.com new-password      # or pass credentials explic
 
 ### Environment
 
-Copy `.env.example` to `.env` (optional — all settings have defaults). Key settings:
+Copy `.env.example` to `.env` to override defaults. `.env` is loaded automatically by the npm scripts (`--env-file-if-exists=.env`, Node ≥22.13); if it is absent the app still starts with defaults. Key settings:
 
 | Var | Default | Notes |
 |---|---|---|
