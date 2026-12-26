@@ -4,7 +4,7 @@ const express = require('express');
 const { isValidBucket, BUCKETS } = require('../scoring');
 const { createRateLimiter } = require('../rateLimit');
 
-function createMatchRoutes({ store, auth, matchService, simulator, ai, config = require('../config') }) {
+function createMatchRoutes({ store, auth, matchService, simulator, ai, hub, config = require('../config') }) {
   const router = express.Router();
 
   // In-memory chat rate limit: `${matchId}:${userId}` -> [timestamps]
@@ -149,6 +149,7 @@ function createMatchRoutes({ store, auth, matchService, simulator, ai, config = 
         userName: req.user.name,
         text,
       });
+      if (hub) hub.publish(match.id, { type: 'chat', message });
       res.status(201).json({ message });
     } catch (err) {
       res.status(500).json({ error: 'Chat failed' });

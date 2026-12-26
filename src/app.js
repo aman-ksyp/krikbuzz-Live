@@ -5,7 +5,7 @@ const express = require('express');
 const { createAuthRoutes } = require('./routes/auth');
 const { createMatchRoutes } = require('./routes/matches');
 
-function createApp({ store, auth, matchService, simulator, ai, config = require('./config') }) {
+function createApp({ store, auth, matchService, simulator, ai, hub, config = require('./config') }) {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '32kb' }));
@@ -13,7 +13,7 @@ function createApp({ store, auth, matchService, simulator, ai, config = require(
   app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
 
   app.use('/api/auth', createAuthRoutes({ store, auth, config }));
-  app.use('/api', createMatchRoutes({ store, auth, matchService, simulator, ai, config }));
+  app.use('/api', createMatchRoutes({ store, auth, matchService, simulator, ai, hub, config }));
 
   // Static client
   app.use(express.static(path.join(__dirname, '..', 'public')));
