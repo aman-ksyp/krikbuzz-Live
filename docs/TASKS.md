@@ -16,10 +16,12 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked
 - [x] Web client (mobile-first)
 - [x] Tests (unit + contract) — 17 unit + 11 contract passing
 - [x] Smoke test live server + simulator
-- [x] P0 Fix #1: simulator innings lifecycle (10 wickets / over limit / chase target, auto-restart)
-- [x] P0 Fix #2: prediction window availability (upcoming-over target open during the over before it; canonical `predictionTarget` shared by route + `isOverOpen`; client refresh per ball; 24 unit + 13 contract tests passing)
-- [x] Chunk 3: admin seed create-or-update + first-boot auto-seed (`src/seed.js`, `scripts/seed.js`, `store.updateUserAdmin`, config/env, tests; committed `2e103d7`)
-- [~] Chunk 4: production `TOKEN_SECRET` validation (`src/config.js` `resolveTokenSecret`, 4 unit tests, `.env.example`/README/docs; 34 unit + 13 contract passing; uncommitted, awaiting review)
+- [x] P0 Fix #1: simulator innings lifecycle (10 wickets / over limit / chase target, auto-restart) — committed `3c4c627`
+- [x] P0 Fix #2: prediction window availability (upcoming-over target open during the over before it; canonical `predictionTarget` shared by route + `isOverOpen`; client refresh per ball) — committed `c76571b`
+- [x] Chunk 3: admin seed create-or-update + first-boot auto-seed (`src/seed.js`, `scripts/seed.js`, `store.updateUserAdmin`, config/env, tests) — committed `2e103d7`
+- [x] Chunk 4: production `TOKEN_SECRET` validation (`src/config.js` `resolveTokenSecret`, `.env.example`/README/docs) — committed `2051ceb`
+- [x] Hotfix 1: atomic ball sequence recovery (`appendBallAtomic`, `MAX(balls.seq)`/`last_seq` inside `BEGIN IMMEDIATE`, completion evaluated before commit, simulator seeds from `getLastBall`) — committed `80e05c3`
+- [x] Chunk 5: auth & AI rate limiting (`src/rateLimit.js` sliding window, login 10/60s, signup 5/60s, ask 10/60s user/IP, chat wired to `config.chatRateLimit`, expired bucket cleanup) — committed `c1198bc`
 
 ## Good to have
 - [ ] G1 Redis pub/sub scale-out
@@ -31,7 +33,6 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked
 - [ ] Voice "Ask the match"
 
 ## Next up
-1. Review and commit Chunk 5 (auth & AI rate limiting) after approval.
-2. Add innings-end summary (G2).
-3. Add Redis adapter behind an env flag (G1).
-4. Add admin match-creation endpoint.
+1. G2 — AI innings-end summary with 3 highlights.
+2. Add Redis adapter behind an env flag (G1).
+3. Add admin match-creation endpoint.
