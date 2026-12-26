@@ -2,14 +2,15 @@
 
 const express = require('express');
 const { isValidBucket, BUCKETS } = require('../scoring');
+const { createRateLimiter } = require('../rateLimit');
 
-function createMatchRoutes({ store, auth, matchService, simulator, ai }) {
+function createMatchRoutes({ store, auth, matchService, simulator, ai, config = require('../config') }) {
   const router = express.Router();
 
   // In-memory chat rate limit: `${matchId}:${userId}` -> [timestamps]
   const rateBuckets = new Map();
-  const RATE_MAX = 5;
-  const RATE_WINDOW_MS = 10 * 1000;
+  const RATE_MAX = config.chatRateLimit.max;
+  const RATE_WINDOW_MS = config.chatRateLimit.windowMs;
 
   function checkRate(matchId, userId) {
     const key = `${matchId}:${userId}`;
@@ -155,7 +156,15 @@ function createMatchRoutes({ store, auth, matchService, simulator, ai }) {
   });
 
   // POST /api/matches/:id/ask { question } -> { answer }
-  router.post('/matches/:id/ask', auth.optionalAuth, async (req, res) => {
+  const askLimit = createRateLimiter({
+    max: config.askRateLimit.max,
+    windowMs: config.askRateLimit.windowMs,
+    keyFn: (req) => (req.user ? `u:${req.user.id}` : `ip:${req.ip}`),
+    prefix: 'ask',
+    message: 'Too many questions, try again later',
+  });
+
+  router.post('/matches/:id/ask', auth.optionalAuth, askLimit, async (req, res) => {
     const match = store.getMatch(req.params.id);
     if (!match) return res.status(404).json({ error: 'Match not found' });
     const question = typeof req.body?.question === 'string' ? req.body.question.trim() : '';

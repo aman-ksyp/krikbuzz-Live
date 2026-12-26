@@ -35,7 +35,7 @@ function createServer({ dbPath = config.dbPath, startSimulator = config.simulato
   ensureDemoMatch(store);
   ensureAdminSeed(store, serverConfig);
 
-  const app = createApp({ store, auth, matchService, simulator, ai });
+  const app = createApp({ store, auth, matchService, simulator, ai, config: serverConfig });
   const server = http.createServer(app);
   hub.attach(server);
 

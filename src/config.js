@@ -55,6 +55,9 @@ const config = {
   matchMaxOvers: toInt(process.env.MATCH_MAX_OVERS, 20),
 
   chatRateLimit: { max: 5, windowMs: 10 * 1000 },
+  loginRateLimit: { max: 10, windowMs: 60 * 1000 },
+  signupRateLimit: { max: 5, windowMs: 60 * 1000 },
+  askRateLimit: { max: 10, windowMs: 60 * 1000 },
   replayLimit: 500,
 
   adminEmail: (process.env.ADMIN_EMAIL || 'admin@krikbuzz.local').toLowerCase(),

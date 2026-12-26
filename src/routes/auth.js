@@ -2,6 +2,7 @@
 
 const express = require('express');
 const { hashPassword, verifyPassword, issueToken } = require('../auth');
+const { createRateLimiter } = require('../rateLimit');
 
 function isEmail(email) {
   return typeof email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -11,10 +12,25 @@ function publicUser(u) {
   return { id: u.id, email: u.email, name: u.name, role: u.role };
 }
 
-function createAuthRoutes({ store, auth }) {
+function createAuthRoutes({ store, auth, config = require('../config') }) {
   const router = express.Router();
 
-  router.post('/signup', (req, res) => {
+  const loginLimit = createRateLimiter({
+    max: config.loginRateLimit.max,
+    windowMs: config.loginRateLimit.windowMs,
+    keyFn: (req) => req.ip,
+    prefix: 'login',
+    message: 'Too many login attempts, try again later',
+  });
+  const signupLimit = createRateLimiter({
+    max: config.signupRateLimit.max,
+    windowMs: config.signupRateLimit.windowMs,
+    keyFn: (req) => req.ip,
+    prefix: 'signup',
+    message: 'Too many signups, try again later',
+  });
+
+  router.post('/signup', signupLimit, (req, res) => {
     const { email, password, name } = req.body || {};
     if (!isEmail(email)) return res.status(400).json({ error: 'Valid email required' });
     if (typeof password !== 'string' || password.length < 6) {
@@ -36,7 +52,7 @@ function createAuthRoutes({ store, auth }) {
     res.status(201).json({ token, user: publicUser(user) });
   });
 
-  router.post('/login', (req, res) => {
+  router.post('/login', loginLimit, (req, res) => {
     const { email, password } = req.body || {};
     if (!isEmail(email) || typeof password !== 'string') {
       return res.status(400).json({ error: 'Email and password required' });
