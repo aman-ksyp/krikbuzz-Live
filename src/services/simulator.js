@@ -71,11 +71,14 @@ function createSimulator({ matchService, store, config }) {
   }
 
   async function bowlOne(matchId, match, slot) {
-    const seq = match.last_seq + 1;
-    const outcome = generate(seq);
+    // Outcome generation is keyed off the persisted ball log (via nextSlot/appendBall),
+    // not the cached matches.last_seq, so a stale counter cannot skew outcomes.
+    const last = store.getLastBall(matchId);
+    const seedSeq = last ? last.seq : 0;
+    const outcome = generate(seedSeq + 1);
     const over = slot.over;
     return matchService.appendBall(matchId, {
-      batsman: pickBatsman(seq),
+      batsman: pickBatsman(seedSeq + 1),
       bowler: pickBowler(over),
       ...outcome,
       ...slot,

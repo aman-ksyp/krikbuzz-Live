@@ -112,9 +112,8 @@ function createMatchService({ store, hub, ai, config }) {
     const runs = Number.isFinite(input.runs) ? input.runs : 0;
     const extras = Number.isFinite(input.extras) ? input.extras : 0;
 
-    const seq = match.last_seq + 1;
     const ball = {
-      seq,
+      seq: 0, // assigned atomically by store.appendBallAtomic from MAX(balls.seq)
       innings: slot.innings,
       over: slot.over,
       ballInOver: slot.ballInOver,
@@ -128,11 +127,6 @@ function createMatchService({ store, hub, ai, config }) {
       legal,
     };
 
-    store.insertBall(matchId, ball);
-
-    // Scoreboard for the innings this ball belongs to (before any transition).
-    const score = scoreboard(matchId, ball.innings);
-
     // Advance match state.
     let currentOver = match.current_over;
     let currentInnings = match.current_innings;
@@ -142,24 +136,23 @@ function createMatchService({ store, hub, ai, config }) {
       currentOver = ball.ballInOver >= 6 ? ball.over + 1 : ball.over;
     }
 
-    const ended = inningsComplete(matchId, ball.innings);
-    const inningsEnded = ended;
-    const matchEnded = ended && ball.innings === 2;
-    if (ended) {
-      if (ball.innings === 1) {
-        currentInnings = 2;
-        currentOver = 0;
-      } else {
-        status = 'completed';
-      }
-    }
-
-    store.updateMatchProgress(matchId, {
-      lastSeq: seq,
-      currentInnings,
-      currentOver,
-      status,
+    // Atomic: ball insert, completion evaluation and progress update share one
+    // transaction. inningsComplete() runs after the ball is inserted (so it sees
+    // the new ball) but before commit, keeping insert and progress atomic.
+    let inningsEnded = false;
+    let matchEnded = false;
+    const seq = store.appendBallAtomic(matchId, ball, () => {
+      const ended = inningsComplete(matchId, ball.innings);
+      inningsEnded = ended;
+      matchEnded = ended && ball.innings === 2;
+      if (!ended) return { currentInnings, currentOver, status };
+      if (ball.innings === 1) return { currentInnings: 2, currentOver: 0, status };
+      return { currentInnings, currentOver, status: 'completed' };
     });
+    ball.seq = seq;
+
+    // Scoreboard for the innings this ball belongs to (before any transition).
+    const score = scoreboard(matchId, ball.innings);
 
     // Commentary: grounded on ball + score; async provider, deterministic fallback.
     let commentary = '';
@@ -177,7 +170,7 @@ function createMatchService({ store, hub, ai, config }) {
     let scored = 0;
     if (legal && ball.ballInOver >= 6) {
       scored = scoreOverPredictions(matchId, ball.innings, ball.over, seq);
-    } else if (ended) {
+    } else if (inningsEnded) {
       // Innings ended mid-over (all out / target reached): score the partial over too.
       scored = scoreOverPredictions(matchId, ball.innings, ball.over, seq);
     }
