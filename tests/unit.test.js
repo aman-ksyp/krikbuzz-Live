@@ -1195,6 +1195,39 @@ function restoreAiConfig(config, prev) {
   global.fetch = prev.fetch;
 }
 
+test('ai: Ask distinguishes provider refusals from grounded answers and rejects invented scores', async () => {
+  const { store, matchService } = makeHarness(1);
+  store.createMatch({ id: 'ai-ask', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  await matchService.appendBall('ai-ask', ballInput(0, 1, 1, { runs: 1 }));
+  const facts = buildFacts(store, 'ai-ask', 1);
+  const config = require('../src/config');
+  const openai = require('../src/ai/openai');
+  const prev = saveAiConfig(config);
+  try {
+    config.aiApiKey = 'test-key';
+    const unknown = 'Who won the 2011 World Cup final?';
+    const refusal = mockAi.refusal();
+    for (const text of [refusal, ` \n${refusal}\t `]) {
+      stubAiFetch(text);
+      assert.deepEqual(await openai.answerQuestion(unknown, facts), { answer: refusal, grounded: false });
+    }
+
+    const score = 'What is the score?';
+    const numerical = 'IND have 1 run.';
+    stubAiFetch(numerical);
+    assert.deepEqual(await openai.answerQuestion(score, facts), { answer: numerical, grounded: true });
+
+    const team = 'IND are batting.';
+    stubAiFetch(team);
+    assert.deepEqual(await openai.answerQuestion('Who is batting?', facts), { answer: team, grounded: true });
+
+    stubAiFetch('IND have 999 runs.');
+    assert.deepEqual(await openai.answerQuestion(score, facts), mockAi.answerQuestion(score, facts));
+  } finally {
+    restoreAiConfig(config, prev);
+  }
+});
+
 test('ai: Groq GPT-OSS request uses max_completion_tokens and reasoning options', async () => {
   const { store, matchService } = makeHarness(1);
   store.createMatch({ id: 'ai-groq', title: 'T', teamA: 'IND', teamB: 'AUS' });
