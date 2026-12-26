@@ -14,6 +14,18 @@ function toBool(value, fallback) {
 
 const DEV_TOKEN_SECRET = 'krikbuzz-dev-secret-change-me';
 const MIN_TOKEN_SECRET_LENGTH = 32;
+const AI_TOKEN_FIELDS = ['max_tokens', 'max_completion_tokens'];
+
+const AI_TOKEN_FIELD_ERROR = `AI_TOKEN_FIELD must be one of: ${AI_TOKEN_FIELDS.join(', ')}`;
+
+function resolveAiTokenField(value) {
+  const raw = value === undefined || value === null ? '' : String(value).trim();
+  if (!raw) return 'max_tokens';
+  if (!AI_TOKEN_FIELDS.includes(raw)) {
+    throw new Error(`${AI_TOKEN_FIELD_ERROR} (got "${raw}")`);
+  }
+  return raw;
+}
 
 function isProduction(env) {
   return String((env && env.NODE_ENV) || '').trim().toLowerCase() === 'production';
@@ -48,6 +60,13 @@ const config = {
   aiApiKey: process.env.AI_API_KEY || '',
   aiModel: process.env.AI_MODEL || 'gpt-4o-mini',
   aiTimeoutMs: toInt(process.env.AI_TIMEOUT_MS, 6000),
+  aiTokenField: resolveAiTokenField(process.env.AI_TOKEN_FIELD),
+  aiMinTokens: toInt(process.env.AI_MIN_TOKENS, 0),
+  aiReasoningEffort: process.env.AI_REASONING_EFFORT || '',
+  aiIncludeReasoning:
+    process.env.AI_INCLUDE_REASONING === undefined || process.env.AI_INCLUDE_REASONING === ''
+      ? undefined
+      : toBool(process.env.AI_INCLUDE_REASONING, false),
 
   simulatorEnabled: toBool(process.env.SIMULATOR_ENABLED, true),
   simulatorIntervalMs: Math.min(toInt(process.env.SIMULATOR_INTERVAL_MS, 2500), 3000),
@@ -69,3 +88,5 @@ module.exports = config;
 module.exports.DEV_TOKEN_SECRET = DEV_TOKEN_SECRET;
 module.exports.MIN_TOKEN_SECRET_LENGTH = MIN_TOKEN_SECRET_LENGTH;
 module.exports.resolveTokenSecret = resolveTokenSecret;
+module.exports.AI_TOKEN_FIELDS = AI_TOKEN_FIELDS;
+module.exports.resolveAiTokenField = resolveAiTokenField;

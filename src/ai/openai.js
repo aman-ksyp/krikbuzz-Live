@@ -13,18 +13,22 @@ async function chat(messages, { maxTokens = 80 } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), config.aiTimeoutMs);
   try {
+    const body = {
+      model: config.aiModel,
+      messages,
+      temperature: 0.4,
+    };
+    body[config.aiTokenField || 'max_tokens'] = Math.max(maxTokens, config.aiMinTokens || 0);
+    if (config.aiReasoningEffort) body.reasoning_effort = config.aiReasoningEffort;
+    if (config.aiIncludeReasoning !== undefined) body.include_reasoning = config.aiIncludeReasoning;
+
     const res = await fetch(`${config.aiBaseUrl}/chat/completions`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${config.aiApiKey}`,
       },
-      body: JSON.stringify({
-        model: config.aiModel,
-        messages,
-        max_tokens: maxTokens,
-        temperature: 0.4,
-      }),
+      body: JSON.stringify(body),
       signal: controller.signal,
     });
     if (!res.ok) throw new Error(`AI HTTP ${res.status}`);

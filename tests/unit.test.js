@@ -605,6 +605,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const {
   resolveTokenSecret,
+  resolveAiTokenField,
   DEV_TOKEN_SECRET,
   MIN_TOKEN_SECRET_LENGTH,
 } = require('../src/config');
@@ -621,6 +622,16 @@ function probeConfigLoad(envOverrides) {
     else env[key] = value;
   }
   const script = `const cfg = require(${JSON.stringify(CONFIG_MODULE_PATH)}); process.stdout.write(String(cfg.tokenSecret));`;
+  const res = spawnSync(process.execPath, ['-e', script], { env, encoding: 'utf8' });
+  return { status: res.status, stdout: res.stdout, stderr: res.stderr };
+}
+
+function probeConfigTokenField(value) {
+  const env = { ...process.env };
+  delete env.NODE_ENV;
+  if (value === undefined) delete env.AI_TOKEN_FIELD;
+  else env.AI_TOKEN_FIELD = value;
+  const script = `const cfg = require(${JSON.stringify(CONFIG_MODULE_PATH)}); process.stdout.write(String(cfg.aiTokenField));`;
   const res = spawnSync(process.execPath, ['-e', script], { env, encoding: 'utf8' });
   return { status: res.status, stdout: res.stdout, stderr: res.stderr };
 }
@@ -1152,4 +1163,207 @@ test('g2: resetMatch while a summary is awaiting AI suppresses the stale summary
   assert.equal(fresh[0].innings, 1);
   assert.equal(fresh[0].seq, 12);
   assert.equal(h.calls(), 2);
+});
+
+/* ---------- OpenAI-compatible request tuning (Groq GPT-OSS) ---------- */
+
+function stubAiFetch(content, capture = []) {
+  global.fetch = async (url, init) => {
+    capture.push({ url, body: JSON.parse(init.body) });
+    return { ok: true, json: async () => ({ choices: [{ message: { content } }] }) };
+  };
+  return capture;
+}
+
+function saveAiConfig(config) {
+  return {
+    aiApiKey: config.aiApiKey,
+    aiTokenField: config.aiTokenField,
+    aiMinTokens: config.aiMinTokens,
+    aiReasoningEffort: config.aiReasoningEffort,
+    aiIncludeReasoning: config.aiIncludeReasoning,
+    fetch: global.fetch,
+  };
+}
+
+function restoreAiConfig(config, prev) {
+  config.aiApiKey = prev.aiApiKey;
+  config.aiTokenField = prev.aiTokenField;
+  config.aiMinTokens = prev.aiMinTokens;
+  config.aiReasoningEffort = prev.aiReasoningEffort;
+  config.aiIncludeReasoning = prev.aiIncludeReasoning;
+  global.fetch = prev.fetch;
+}
+
+test('ai: Groq GPT-OSS request uses max_completion_tokens and reasoning options', async () => {
+  const { store, matchService } = makeHarness(1);
+  store.createMatch({ id: 'ai-groq', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  for (let b = 1; b <= 6; b++) await matchService.appendBall('ai-groq', ballInput(0, b, 1, { runs: 1 }));
+  const facts = buildFacts(store, 'ai-groq', 1);
+  const config = require('../src/config');
+  const openai = require('../src/ai/openai');
+  const prev = saveAiConfig(config);
+  try {
+    config.aiApiKey = 'test-key';
+    config.aiTokenField = 'max_completion_tokens';
+    config.aiMinTokens = 256;
+    config.aiReasoningEffort = 'low';
+    config.aiIncludeReasoning = false;
+    const capture = stubAiFetch(
+      JSON.stringify(['IND finished on 6/0 in 1.0 overs.', 'Rohit top-scored with 6 runs.', 'Run rate was 6.']),
+    );
+    const res = await openai.summarizeInnings({ facts });
+    assert.equal(res.provider, 'openai-compatible');
+    assert.equal(capture.length, 1);
+    const body = capture[0].body;
+    assert.equal(body.max_completion_tokens, 256);
+    assert.equal(body.max_tokens, undefined);
+    assert.equal(body.reasoning_effort, 'low');
+    assert.equal(body.include_reasoning, false);
+  } finally {
+    restoreAiConfig(config, prev);
+  }
+});
+
+test('ai: default request shape stays max_tokens with no reasoning fields', async () => {
+  const { store, matchService } = makeHarness(1);
+  store.createMatch({ id: 'ai-default', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  for (let b = 1; b <= 6; b++) await matchService.appendBall('ai-default', ballInput(0, b, 1, { runs: 1 }));
+  const facts = buildFacts(store, 'ai-default', 1);
+  const config = require('../src/config');
+  const openai = require('../src/ai/openai');
+  const prev = saveAiConfig(config);
+  try {
+    config.aiApiKey = 'test-key';
+    config.aiTokenField = 'max_tokens';
+    config.aiMinTokens = 0;
+    config.aiReasoningEffort = '';
+    config.aiIncludeReasoning = undefined;
+    const capture = stubAiFetch(
+      JSON.stringify(['IND finished on 6/0 in 1.0 overs.', 'Rohit top-scored with 6 runs.', 'Run rate was 6.']),
+    );
+    await openai.summarizeInnings({ facts });
+    assert.equal(capture[0].body.max_tokens, 200);
+    assert.equal(capture[0].body.max_completion_tokens, undefined);
+    assert.equal('reasoning_effort' in capture[0].body, false);
+    assert.equal('include_reasoning' in capture[0].body, false);
+
+    const ball = { seq: 1, over: 0, ballInOver: 1, batsman: 'Rohit', bowler: 'Starc', runs: 1, extras: 0, wicket: false };
+    await openai.commentary({ ball, score: facts.score, facts });
+    assert.equal(capture[1].body.max_tokens, 60);
+    assert.equal('reasoning_effort' in capture[1].body, false);
+    assert.equal('include_reasoning' in capture[1].body, false);
+  } finally {
+    restoreAiConfig(config, prev);
+  }
+});
+
+test('ai: configured token floor applies to every feature budget', async () => {
+  const { store, matchService } = makeHarness(1);
+  store.createMatch({ id: 'ai-floor', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  for (let b = 1; b <= 6; b++) await matchService.appendBall('ai-floor', ballInput(0, b, 1, { runs: 1 }));
+  const facts = buildFacts(store, 'ai-floor', 1);
+  const config = require('../src/config');
+  const openai = require('../src/ai/openai');
+  const prev = saveAiConfig(config);
+  try {
+    config.aiApiKey = 'test-key';
+    config.aiTokenField = 'max_completion_tokens';
+    config.aiMinTokens = 256;
+    const capture = stubAiFetch(JSON.stringify(['ok']));
+    const ball = { seq: 1, over: 0, ballInOver: 1, batsman: 'Rohit', bowler: 'Starc', runs: 1, extras: 0, wicket: false };
+    await openai.commentary({ ball, score: facts.score, facts });
+    await openai.moderate('What a match!');
+    await openai.answerQuestion('What is the score?', facts);
+    await openai.summarizeInnings({ facts });
+    assert.deepEqual(
+      capture.map((c) => c.body.max_completion_tokens),
+      [256, 256, 256, 256]
+    );
+    assert.ok(capture.every((c) => c.body.max_tokens === undefined));
+  } finally {
+    restoreAiConfig(config, prev);
+  }
+});
+
+test('ai: empty model content falls back to deterministic responses', async () => {
+  const { store, matchService } = makeHarness(1);
+  store.createMatch({ id: 'ai-empty', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  for (let b = 1; b <= 6; b++) await matchService.appendBall('ai-empty', ballInput(0, b, 1, { runs: 1 }));
+  const facts = buildFacts(store, 'ai-empty', 1);
+  const config = require('../src/config');
+  const openai = require('../src/ai/openai');
+  const mockAi = require('../src/ai/mock');
+  const prev = saveAiConfig(config);
+  try {
+    config.aiApiKey = 'test-key';
+    stubAiFetch('');
+    const summary = await openai.summarizeInnings({ facts });
+    assert.equal(summary.provider, 'mock');
+    assert.equal(summary.highlights.length, 3);
+    assert.ok(summary.highlights.every((h) => isGrounded(h, facts)));
+
+    const ball = { seq: 1, over: 0, ballInOver: 1, batsman: 'Rohit', bowler: 'Starc', runs: 1, extras: 0, wicket: false };
+    assert.equal(await openai.commentary({ ball, score: facts.score, facts }), mockAi.commentary({ ball, score: facts.score }));
+
+    const answer = await openai.answerQuestion('What is the score?', facts);
+    assert.deepEqual(answer, mockAi.answerQuestion('What is the score?', facts));
+
+    const mod = await openai.moderate('What a match!');
+    assert.deepEqual(mod, mockAi.moderate('What a match!'));
+  } finally {
+    restoreAiConfig(config, prev);
+  }
+});
+
+test('ai: include_reasoning is sent only when explicitly configured', async () => {
+  const config = require('../src/config');
+  const openai = require('../src/ai/openai');
+  const prev = saveAiConfig(config);
+  try {
+    config.aiApiKey = 'test-key';
+    config.aiTokenField = 'max_completion_tokens';
+    config.aiMinTokens = 256;
+    config.aiReasoningEffort = '';
+    const capture = stubAiFetch('hello');
+
+    config.aiIncludeReasoning = true;
+    await openai.moderate('hello');
+    assert.equal(capture[0].body.include_reasoning, true);
+
+    config.aiIncludeReasoning = false;
+    await openai.moderate('hello');
+    assert.equal(capture[1].body.include_reasoning, false);
+
+    config.aiIncludeReasoning = undefined;
+    await openai.moderate('hello');
+    assert.equal('include_reasoning' in capture[2].body, false);
+    assert.equal(capture[2].body.reasoning_effort, undefined);
+  } finally {
+    restoreAiConfig(config, prev);
+  }
+});
+
+test('config: AI_TOKEN_FIELD accepts only max_tokens and max_completion_tokens', () => {
+  assert.equal(resolveAiTokenField(undefined), 'max_tokens');
+  assert.equal(resolveAiTokenField(''), 'max_tokens');
+  assert.equal(resolveAiTokenField('   '), 'max_tokens');
+  assert.equal(resolveAiTokenField('max_tokens'), 'max_tokens');
+  assert.equal(resolveAiTokenField('max_completion_tokens'), 'max_completion_tokens');
+  assert.throws(() => resolveAiTokenField('tokens'), /AI_TOKEN_FIELD must be one of: max_tokens, max_completion_tokens/);
+  assert.throws(() => resolveAiTokenField('MAX_TOKENS'), /AI_TOKEN_FIELD must be one of/);
+});
+
+test('config: invalid AI_TOKEN_FIELD fails fast when loading config', () => {
+  const ok = probeConfigTokenField('max_completion_tokens');
+  assert.equal(ok.status, 0);
+  assert.equal(ok.stdout, 'max_completion_tokens');
+
+  const empty = probeConfigTokenField('');
+  assert.equal(empty.status, 0);
+  assert.equal(empty.stdout, 'max_tokens');
+
+  const bad = probeConfigTokenField('bogus_tokens');
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stderr, /AI_TOKEN_FIELD must be one of: max_tokens, max_completion_tokens/);
 });
