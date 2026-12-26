@@ -678,3 +678,85 @@ test('config: production config load accepts a strong TOKEN_SECRET and developme
   assert.equal(dev.status, 0, dev.stderr);
   assert.equal(dev.stdout, 'krikbuzz-dev-secret-change-me');
 });
+
+// ---- Hotfix 1: atomic ball sequence recovery ----
+
+test('hotfix: appendBallAtomic recovers when matches.last_seq is behind MAX(balls.seq)', async () => {
+  const { store, matchService } = makeHarness(20);
+  store.createMatch({ id: 'h1', title: 'T', teamA: 'IND', teamB: 'AUS' });
+
+  // Bowl two balls normally, then simulate drift: last_seq lags the ball log.
+  await matchService.appendBall('h1', ballInput(0, 1, 1));
+  await matchService.appendBall('h1', ballInput(0, 2, 1));
+  store.updateMatchProgress('h1', { lastSeq: 0, currentInnings: 1, currentOver: 0, status: 'live' });
+
+  // Next append must derive seq from MAX(balls.seq), not the stale counter.
+  const result = await matchService.appendBall('h1', ballInput(0, 3, 1));
+  assert.equal(result.ball.seq, 3);
+  assert.equal(store.getMatch('h1').last_seq, 3);
+
+  const seqs = store.getBalls('h1').map((b) => b.seq);
+  assert.deepEqual(seqs, [1, 2, 3]);
+});
+
+test('hotfix: appendBallAtomic rolls back the ball insert when the progress update fails', () => {
+  const { store } = makeHarness(20);
+  store.createMatch({ id: 'h2', title: 'T', teamA: 'IND', teamB: 'AUS' });
+
+  // First append succeeds and assigns seq 1.
+  const seq = store.appendBallAtomic('h2', {
+    innings: 1, over: 0, ballInOver: 1, batsman: 'Rohit', bowler: 'Starc',
+    runs: 1, extras: 0, extraType: null, wicket: false, wicketType: null, legal: true,
+  }, () => ({ currentInnings: 1, currentOver: 0, status: 'live' }));
+  assert.equal(seq, 1);
+
+  // A progress value SQLite cannot bind makes the UPDATE fail inside the transaction.
+  assert.throws(() => store.appendBallAtomic('h2', {
+    innings: 1, over: 0, ballInOver: 2, batsman: 'Gill', bowler: 'Starc',
+    runs: 4, extras: 0, extraType: null, wicket: false, wicketType: null, legal: true,
+  }, () => ({ currentInnings: 1, currentOver: 1, status: { bad: true } })), /SQLite/);
+
+  // The failed ball must not have been persisted; the first one remains.
+  const seqs = store.getBalls('h2').map((b) => b.seq);
+  assert.deepEqual(seqs, [1]);
+});
+
+test('hotfix: sequence continues after recreating the simulator on the same database', async () => {
+  const { store, matchService } = makeHarness(20);
+  store.createMatch({ id: 'h3', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  const config = { simulatorMatchId: 'h3', simulatorEnabled: true, simulatorIntervalMs: 1000, matchMaxOvers: 20 };
+
+  const simulator1 = createSimulator({ matchService, store, config });
+  await simulator1.tick(4);
+  const afterFirst = store.getMatch('h3').last_seq;
+  assert.equal(afterFirst, 4);
+
+  // Simulate a server restart: new simulator instance over the same store/db.
+  const simulator2 = createSimulator({ matchService, store, config });
+  await simulator2.tick(3);
+  const match = store.getMatch('h3');
+  assert.equal(match.last_seq, 7);
+
+  const seqs = store.getBalls('h3').map((b) => b.seq);
+  assert.deepEqual(seqs, [1, 2, 3, 4, 5, 6, 7]);
+  assert.equal(new Set(seqs).size, seqs.length, 'no duplicate seqs after restart');
+});
+
+test('hotfix: sequence stays monotonic after resetMatch then append', async () => {
+  const { store, matchService } = makeHarness(20);
+  store.createMatch({ id: 'h4', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  await matchService.appendBall('h4', ballInput(0, 1, 1));
+  await matchService.appendBall('h4', ballInput(0, 2, 1));
+  assert.equal(store.getMatch('h4').last_seq, 2);
+
+  // Reset clears the ball log but keeps last_seq monotonic.
+  matchService.resetMatch('h4');
+  assert.deepEqual(store.getBalls('h4').map((b) => b.seq), []);
+  assert.equal(store.getMatch('h4').last_seq, 2);
+
+  // Next append continues from MAX(last_seq), never reusing seq 1 or 2.
+  const result = await matchService.appendBall('h4', ballInput(0, 1, 1));
+  assert.equal(result.ball.seq, 3);
+  assert.deepEqual(store.getBalls('h4').map((b) => b.seq), [3]);
+  assert.equal(store.getMatch('h4').last_seq, 3);
+});

@@ -58,6 +58,7 @@ function createStore(db) {
     ballsByMatch: db.prepare('SELECT * FROM balls WHERE match_id = ? ORDER BY seq ASC'),
     ballsSince: db.prepare('SELECT * FROM balls WHERE match_id = ? AND seq > ? ORDER BY seq ASC LIMIT ?'),
     lastBall: db.prepare('SELECT * FROM balls WHERE match_id = ? ORDER BY seq DESC LIMIT 1'),
+    maxBallSeq: db.prepare('SELECT COALESCE(MAX(seq), 0) AS seq FROM balls WHERE match_id = ?'),
     insertPrediction: db.prepare(
       `INSERT INTO predictions (match_id, user_id, innings, over_number, bucket, created_at)
        VALUES (?, ?, ?, ?, ?, ?)`
@@ -166,6 +167,53 @@ function createStore(db) {
     getLastBall(matchId) {
       const row = stmts.lastBall.get(matchId);
       return row ? rowToBall(row) : null;
+    },
+    /**
+     * Atomically append a ball and advance match progress in one transaction.
+     * The next seq is MAX(MAX(balls.seq), matches.last_seq) + 1, both read
+     * inside the transaction, so a stale matches.last_seq can never produce a
+     * duplicate (match_id, seq) and seq stays monotonic across resetMatch.
+     * progressFor(seq) is invoked after the ball insert and before commit, so
+     * completion logic sees the new ball while insert + progress stay atomic.
+     * Returns the assigned seq.
+     */
+    appendBallAtomic(matchId, ball, progressFor) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const ballRow = stmts.maxBallSeq.get(matchId);
+        const matchRow = stmts.matchById.get(matchId);
+        const seq = Math.max(ballRow ? ballRow.seq : 0, matchRow ? matchRow.last_seq : 0) + 1;
+        stmts.insertBall.run(
+          matchId,
+          seq,
+          ball.innings,
+          ball.over,
+          ball.ballInOver,
+          ball.batsman,
+          ball.bowler,
+          ball.runs,
+          ball.extras,
+          ball.extraType || null,
+          ball.wicket ? 1 : 0,
+          ball.wicketType || null,
+          ball.legal ? 1 : 0,
+          ball.commentary || null,
+          Date.now()
+        );
+        const progress = progressFor(seq);
+        stmts.updateMatchProgress.run(
+          seq,
+          progress.currentInnings,
+          progress.currentOver,
+          progress.status,
+          matchId
+        );
+        db.exec('COMMIT');
+        return seq;
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
     },
 
     // ---- predictions ----
