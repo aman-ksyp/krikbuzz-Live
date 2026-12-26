@@ -11,6 +11,7 @@ const {
   isValidBucket,
 } = require('../src/scoring');
 const { hashPassword, verifyPassword, signToken, verifyToken, issueToken } = require('../src/auth');
+const { createRateLimiter } = require('../src/rateLimit');
 const mockAi = require('../src/ai/mock');
 const { isGrounded, collectNumbers } = require('../src/ai/facts');
 
@@ -759,4 +760,60 @@ test('hotfix: sequence stays monotonic after resetMatch then append', async () =
   assert.equal(result.ball.seq, 3);
   assert.deepEqual(store.getBalls('h4').map((b) => b.seq), [3]);
   assert.equal(store.getMatch('h4').last_seq, 3);
+});
+
+// ---- Chunk 5: rate limiter memory cleanup ----
+
+function fakeReq(key) {
+  return { ip: key, user: null };
+}
+function runLimiter(limiter, key) {
+  let status = 200;
+  let payload = null;
+  const res = {
+    status(code) { status = code; return this; },
+    json(body) { payload = body; return this; },
+  };
+  limiter(fakeReq(key), res, () => { status = 200; });
+  return { status, payload };
+}
+
+test('rateLimit: normal sliding-window behavior unchanged', () => {
+  const limiter = createRateLimiter({ max: 2, windowMs: 50, keyFn: (r) => r.ip, prefix: 't' });
+  assert.equal(runLimiter(limiter, '1.1.1.1').status, 200);
+  assert.equal(runLimiter(limiter, '1.1.1.1').status, 200);
+  const blocked = runLimiter(limiter, '1.1.1.1');
+  assert.equal(blocked.status, 429);
+  assert.match(blocked.payload.error, /Rate limit exceeded/);
+  // Other keys are independent.
+  assert.equal(runLimiter(limiter, '2.2.2.2').status, 200);
+});
+
+test('rateLimit: expired buckets are pruned and Map does not grow unbounded', () => {
+  const limiter = createRateLimiter({ max: 1, windowMs: 40, keyFn: (r) => r.ip, prefix: 'p' });
+  for (let i = 0; i < 50; i++) runLimiter(limiter, `10.0.0.${i}`);
+  assert.equal(limiter.bucketCount(), 50);
+
+  // Force expiry and prune across all keys (not just the current request's key).
+  const pruned = limiter.prune(Date.now() + 1000);
+  assert.equal(pruned, 0);
+  assert.equal(limiter.bucketCount(), 0);
+
+  // The limiter still works after cleanup.
+  assert.equal(runLimiter(limiter, '10.0.0.1').status, 200);
+  assert.equal(runLimiter(limiter, '10.0.0.1').status, 429);
+});
+
+test('rateLimit: expired timestamps within a bucket are dropped and bucket deleted', () => {
+  const limiter = createRateLimiter({ max: 2, windowMs: 40, keyFn: (r) => r.ip, prefix: 'q' });
+  runLimiter(limiter, '9.9.9.9');
+  assert.equal(limiter.bucketCount(), 1);
+
+  // After the window, prune removes the empty bucket.
+  assert.equal(limiter.prune(Date.now() + 1000), 0);
+  assert.equal(limiter.bucketCount(), 0);
+
+  // A request after expiry is allowed again (fresh window), and bucket is recreated.
+  assert.equal(runLimiter(limiter, '9.9.9.9').status, 200);
+  assert.equal(limiter.bucketCount(), 1);
 });

@@ -11,10 +11,10 @@ Base URL: `http://localhost:3000`. JSON in/out. Auth via `Authorization: Bearer 
 ### `POST /api/auth/signup`
 Body `{ email, password, name }` (optional `role` is ignored — always `fan`).
 → `201 { token, user: { id, email, name, role } }`
-Errors: `400` validation, `409` email exists.
+Errors: `400` validation, `409` email exists, `429` rate limited (5 / 60 s per IP).
 
 ### `POST /api/auth/login`
-Body `{ email, password }` → `200 { token, user }`. Errors: `401`.
+Body `{ email, password }` → `200 { token, user }`. Errors: `401`, `429` rate limited (10 / 60 s per IP).
 
 ### `GET /api/auth/me` (auth)
 → `200 { user }`.
@@ -54,6 +54,7 @@ Errors: `400` empty/too long, `422` blocked by AI moderation, `429` rate limited
 
 ### `POST /api/matches/:id/ask` (auth optional)
 Body `{ question }` → `200 { answer, grounded: true|false }`.
+Errors: `400` empty/too long, `429` rate limited (10 / 60 s; keyed by user ID when authenticated, IP when anonymous).
 
 ### `POST /api/matches/:id/simulate` (admin)
 Triggers the next simulated ball (or `{ count: n }`).

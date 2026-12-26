@@ -51,3 +51,13 @@
 ### Changed
 - `src/config.js` `tokenSecret` now comes from `resolveTokenSecret({ env: process.env })`. Token format, `src/auth.js`, login/signup flow and existing sessions are untouched (dev default secret is unchanged, so local tokens keep verifying).
 - Exports `DEV_TOKEN_SECRET`, `MIN_TOKEN_SECRET_LENGTH`, `resolveTokenSecret` for tests.
+
+## [1.5.0] - Chunk 5: auth & AI rate limiting
+### Added
+- `src/rateLimit.js`: reusable in-memory sliding-window Express middleware (`createRateLimiter({ max, windowMs, keyFn, prefix, message })`) returning `429 { error }` when exceeded. No new dependencies.
+- Rate limits: `POST /api/auth/login` 10 / 60 s per IP; `POST /api/auth/signup` 5 / 60 s per IP; `POST /api/matches/:id/ask` 10 / 60 s (keyed by user ID when authenticated, IP when anonymous).
+- 3 contract tests (isolated servers): limit enforcement and recovery after the window for login, signup and ask.
+
+### Changed
+- `src/config.js`: added `loginRateLimit`, `signupRateLimit`, `askRateLimit` entries; existing `chatRateLimit` now actually drives the chat limiter in `src/routes/matches.js` (values unchanged: 5 / 10 s).
+- `docs/API_REFERENCE.md`: documented the new `429` responses for signup, login and ask.

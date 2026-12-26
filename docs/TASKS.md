@@ -31,8 +31,7 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked
 - [ ] Voice "Ask the match"
 
 ## Next up
-1. Review and commit Chunk 4 (production `TOKEN_SECRET` validation) after approval.
-2. Add auth rate limiting (audit S2).
-3. Add innings-end summary (G2).
-4. Add Redis adapter behind an env flag (G1).
-5. Add admin match-creation endpoint.
+1. Review and commit Chunk 5 (auth & AI rate limiting) after approval.
+2. Add innings-end summary (G2).
+3. Add Redis adapter behind an env flag (G1).
+4. Add admin match-creation endpoint.

@@ -9,7 +9,11 @@ let admin;
 let fan;
 
 test.before(async () => {
-  srv = await startTestServer();
+  // Shared server: raise the signup allowance so the many signups across
+  // contract tests do not hit the default 5/60s production limit.
+  srv = await startTestServer({
+    config: { ...require('../src/config'), signupRateLimit: { max: 100, windowMs: 60 * 1000 } },
+  });
   admin = await createAdminToken(srv.store, srv.auth);
   fan = await signup(srv.baseUrl, 'Fan One');
 });
@@ -531,4 +535,93 @@ test('validation: malformed JSON and missing match return correct errors', async
 
   const notFound = await request(srv.baseUrl, 'GET', '/api/nope');
   assert.equal(notFound.status, 404);
+});
+
+// ---- Chunk 5: auth & AI rate limiting (isolated servers) ----
+
+test('rate limit: login allows 10 per 60s per IP then 429, recovers after window', async () => {
+  const s = await startTestServer();
+  try {
+    const email = `rl${Date.now()}@example.com`;
+    const signup = await request(s.baseUrl, 'POST', '/api/auth/signup', {
+      body: { email, password: 'secret123', name: 'RL Fan' },
+    });
+    assert.equal(signup.status, 201);
+
+    // 10 logins allowed (signup does not count against the login bucket).
+    for (let i = 0; i < 10; i++) {
+      const res = await request(s.baseUrl, 'POST', '/api/auth/login', {
+        body: { email, password: 'secret123' },
+      });
+      assert.equal(res.status, 200, `login ${i} allowed`);
+    }
+    const limited = await request(s.baseUrl, 'POST', '/api/auth/login', {
+      body: { email, password: 'secret123' },
+    });
+    assert.equal(limited.status, 429);
+    assert.match(limited.data.error, /too many login attempts/i);
+
+    // Recovery after the 60s window: bucket entries expire, login works again.
+    await new Promise((r) => setTimeout(r, 61000));
+    const after = await request(s.baseUrl, 'POST', '/api/auth/login', {
+      body: { email, password: 'secret123' },
+    });
+    assert.equal(after.status, 200);
+  } finally {
+    await s.close();
+  }
+});
+
+test('rate limit: signup allows 5 per 60s per IP then 429, recovers after window', async () => {
+  const s = await startTestServer();
+  try {
+    for (let i = 0; i < 5; i++) {
+      const res = await request(s.baseUrl, 'POST', '/api/auth/signup', {
+        body: { email: `rls${Date.now()}_${i}@example.com`, password: 'secret123', name: `RL ${i}` },
+      });
+      assert.equal(res.status, 201, `signup ${i} allowed`);
+    }
+    const limited = await request(s.baseUrl, 'POST', '/api/auth/signup', {
+      body: { email: `rls${Date.now()}_x@example.com`, password: 'secret123', name: 'RL X' },
+    });
+    assert.equal(limited.status, 429);
+    assert.match(limited.data.error, /too many signups/i);
+
+    // Recovery after the 60s window.
+    await new Promise((r) => setTimeout(r, 61000));
+    const after = await request(s.baseUrl, 'POST', '/api/auth/signup', {
+      body: { email: `rls${Date.now()}_y@example.com`, password: 'secret123', name: 'RL Y' },
+    });
+    assert.equal(after.status, 201);
+  } finally {
+    await s.close();
+  }
+});
+
+test('rate limit: ask allows 10 per 60s (anonymous keyed by IP) then 429, recovers after window', async () => {
+  const s = await startTestServer();
+  try {
+    s.store.createMatch({ id: 'rlask', title: 'RL Ask', teamA: 'IND', teamB: 'AUS' });
+
+    for (let i = 0; i < 10; i++) {
+      const res = await request(s.baseUrl, 'POST', '/api/matches/rlask/ask', {
+        body: { question: 'What is the score?' },
+      });
+      assert.equal(res.status, 200, `ask ${i} allowed`);
+    }
+    const limited = await request(s.baseUrl, 'POST', '/api/matches/rlask/ask', {
+      body: { question: 'What is the score?' },
+    });
+    assert.equal(limited.status, 429);
+    assert.match(limited.data.error, /too many questions/i);
+
+    // Recovery after the 60s window.
+    await new Promise((r) => setTimeout(r, 61000));
+    const after = await request(s.baseUrl, 'POST', '/api/matches/rlask/ask', {
+      body: { question: 'What is the score?' },
+    });
+    assert.equal(after.status, 200);
+  } finally {
+    await s.close();
+  }
 });
