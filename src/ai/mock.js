@@ -5,6 +5,7 @@
  * - Commentary: one line built only from the ball record.
  * - Moderation: blocklist + simple abuse heuristics.
  * - Q&A: answers from the fact sheet only; refuses when data is absent.
+ * - Innings summary: exactly 3 highlights derived only from the fact sheet.
  */
 
 const BLOCKED_PATTERNS = [
@@ -147,4 +148,31 @@ function answerQuestion(question, facts) {
   return { answer: refusal(), grounded: false };
 }
 
-module.exports = { moderate, commentary, answerQuestion, refusal };
+function summarizeInnings({ facts }) {
+  if (!facts || !facts.ballCount) return null;
+  const { score, topScorer, topWicketTaker, match } = facts;
+  const team = facts.battingTeam || match.teamA;
+  const highlights = [];
+  highlights.push(
+    `${team} finished on ${score.runs}/${score.wickets} in ${score.overs} overs (run rate ${score.runRate}).`
+  );
+  if (topScorer) {
+    highlights.push(
+      `${topScorer.name} top-scored with ${topScorer.runs} from ${topScorer.balls} balls (${topScorer.fours} fours, ${topScorer.sixes} sixes).`
+    );
+  }
+  if (highlights.length < 3 && topWicketTaker) {
+    highlights.push(
+      `${topWicketTaker.name} took ${topWicketTaker.wickets} wicket${topWicketTaker.wickets === 1 ? '' : 's'} for ${topWicketTaker.runs} runs.`
+    );
+  }
+  if (highlights.length < 3) {
+    highlights.push(
+      `${team} hit ${score.fours} four${score.fours === 1 ? '' : 's'} and ${score.sixes} six${score.sixes === 1 ? '' : 'es'} in ${score.legalBalls} legal balls.`
+    );
+  }
+  if (highlights.length < 3) return null;
+  return highlights.slice(0, 3);
+}
+
+module.exports = { moderate, commentary, answerQuestion, refusal, summarizeInnings };

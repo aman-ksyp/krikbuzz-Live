@@ -61,3 +61,16 @@
 ### Changed
 - `src/config.js`: added `loginRateLimit`, `signupRateLimit`, `askRateLimit` entries; existing `chatRateLimit` now actually drives the chat limiter in `src/routes/matches.js` (values unchanged: 5 / 10 s).
 - `docs/API_REFERENCE.md`: documented the new `429` responses for signup, login and ask.
+
+## [1.6.0] - Chunk 8: G2 AI innings-end summary
+### Added
+- `src/ai/facts.js`: `buildFacts(store, matchId, innings)` accepts an optional innings scope; all per-innings aggregates (score, batsmen, bowlers, overs, recent balls) filter to that innings. No-argument behavior is unchanged.
+- Deterministic `mock.summarizeInnings({ facts })` returning exactly 3 grounded highlight strings derived only from stored ball facts (or `null` when facts are insufficient).
+- `openai.summarizeInnings({ facts })`: strict facts-only prompt requesting a JSON array of 3 highlights, `isGrounded` validation per highlight and mock fallback on missing key, timeout, error or ungrounded output.
+- `ai.summarizeInnings(matchId, innings)` facade: validates exactly 3 non-empty grounded highlights, falls back to the mock provider and returns `{ highlights, provider }` (or `null`).
+- Additive WS event `innings_summary` `{ type, innings, seq, score, highlights, provider }` emitted asynchronously immediately after `innings_end`, deduplicated per match/innings/seq and cleared on `resetMatch`.
+- Client innings summary card (`public/index.html`, `public/app.js`, `public/styles.css`); cleared on `match_reset`.
+- 11 unit tests and 1 contract test for summary scoping, grounding, exact provider reporting, fallback, duplicate prevention, stale-summary suppression after reset and WS delivery.
+
+### Changed
+- `src/services/matchService.js`: fire-and-forget summary generation after `innings_end`; never blocks `appendBall`, prediction scoring or simulator cadence; safe when `ai.summarizeInnings` is absent (existing test harnesses).

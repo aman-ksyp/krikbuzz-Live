@@ -68,7 +68,7 @@ Server → client messages (JSON, one per frame):
 
 - Replayed missed balls: `{ "type": "ball", "seq": 12, "ball": {...}, "score": {...} }` in order.
 - Live balls: same shape. `score` is the scoreboard for the ball's own innings.
-- Other events: `{ "type": "chat", "message": {...} }`, `{ "type": "prediction_scored", ... }`, `{ "type": "over_end", "innings": n, "over": n, "total": n, "scored": n }`, `{ "type": "innings_end", "innings": 1|2, "score": {...}, "nextInnings": 2|null, "target": n|null }`, `{ "type": "match_end", "innings": 2, "score": {...} }`, `{ "type": "match_reset", "seq": n }` (demo cycle restarted; ball log cleared, `seq` continues), `{ "type": "replay_truncated", "from": n }`.
+- Other events: `{ "type": "chat", "message": {...} }`, `{ "type": "prediction_scored", ... }`, `{ "type": "over_end", "innings": n, "over": n, "total": n, "scored": n }`, `{ "type": "innings_end", "innings": 1|2, "score": {...}, "nextInnings": 2|null, "target": n|null }`, `{ "type": "innings_summary", "innings": 1|2, "seq": n, "score": {...}, "highlights": ["...","...","..."], "provider": "mock"|"openai-compatible" }` (additive; emitted asynchronously after `innings_end` when the completed innings has stored ball data — exactly 3 grounded highlights, skipped if facts are insufficient; not replayed), `{ "type": "match_end", "innings": 2, "score": {...} }`, `{ "type": "match_reset", "seq": n }` (demo cycle restarted; ball log cleared, `seq` continues), `{ "type": "replay_truncated", "from": n }`.
 - Error: `{ "type": "error", "message": "..." }`.
 
 Client → server: optional `{ "type": "ping" }` → `{ "type": "pong" }`.

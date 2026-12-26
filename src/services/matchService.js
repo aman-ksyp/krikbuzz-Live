@@ -18,6 +18,8 @@ const MAX_WICKETS = 10;
  */
 function createMatchService({ store, hub, ai, config }) {
   const closedOvers = new Set(); // `${matchId}:${innings}:${over}`
+  const summarizedInnings = new Set(); // `${matchId}:${innings}:${seq}`
+  const resetVersions = new Map(); // matchId -> incremented on resetMatch
   const maxOvers = (config && Number.isInteger(config.matchMaxOvers) && config.matchMaxOvers > 0)
     ? config.matchMaxOvers
     : 20;
@@ -91,6 +93,30 @@ function createMatchService({ store, hub, ai, config }) {
       scored,
     });
     return scored;
+  }
+
+  /** Best-effort, async innings summary; never blocks appendBall or simulator cadence. */
+  async function generateInningsSummary(matchId, innings, seq, score) {
+    if (!ai || typeof ai.summarizeInnings !== 'function') return;
+    const key = `${matchId}:${innings}:${seq}`;
+    if (summarizedInnings.has(key)) return;
+    summarizedInnings.add(key);
+    const version = resetVersions.get(matchId) || 0;
+    try {
+      const res = await ai.summarizeInnings(matchId, innings);
+      if ((resetVersions.get(matchId) || 0) !== version) return;
+      if (!res || !Array.isArray(res.highlights) || res.highlights.length !== 3) return;
+      hub.publish(matchId, {
+        type: 'innings_summary',
+        innings,
+        seq,
+        score,
+        highlights: res.highlights,
+        provider: res.provider || 'mock',
+      });
+    } catch {
+      /* summary is best-effort */
+    }
   }
 
   async function appendBall(matchId, input) {
@@ -187,6 +213,7 @@ function createMatchService({ store, hub, ai, config }) {
         nextInnings: ball.innings === 1 ? 2 : null,
         target: ball.innings === 1 ? score.runs + 1 : null,
       });
+      void generateInningsSummary(matchId, ball.innings, seq, score);
     }
     if (matchEnded) {
       hub.publish(matchId, {
@@ -208,6 +235,10 @@ function createMatchService({ store, hub, ai, config }) {
     for (const key of [...closedOvers]) {
       if (key.startsWith(`${matchId}:`)) closedOvers.delete(key);
     }
+    for (const key of [...summarizedInnings]) {
+      if (key.startsWith(`${matchId}:`)) summarizedInnings.delete(key);
+    }
+    resetVersions.set(matchId, (resetVersions.get(matchId) || 0) + 1);
     hub.publish(matchId, { type: 'match_reset', seq: match.last_seq });
     return store.getMatch(matchId);
   }

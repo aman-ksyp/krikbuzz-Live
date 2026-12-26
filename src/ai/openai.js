@@ -110,4 +110,32 @@ async function answerQuestion(question, facts) {
   }
 }
 
-module.exports = { commentary, moderate, answerQuestion };
+async function summarizeInnings({ facts }) {
+  const deterministic = mock.summarizeInnings({ facts });
+  if (!deterministic) return null;
+  if (!config.aiApiKey) return { highlights: deterministic, provider: 'mock' };
+  try {
+    const out = await chat(
+      [
+        {
+          role: 'system',
+          content: `You write a short cricket innings summary for "${facts.match.title}". Use ONLY the FACTS JSON. Never invent numbers, players or events. Reply with a JSON array of exactly 3 short highlight strings, each grounded in the facts.\nFACTS: ${JSON.stringify(
+            facts
+          )}`,
+        },
+        { role: 'user', content: 'Summarize this innings in exactly 3 highlights.' },
+      ],
+      { maxTokens: 200 }
+    );
+    const parsed = JSON.parse(out.replace(/```json|```/g, '').trim());
+    if (!Array.isArray(parsed) || parsed.length !== 3) return { highlights: deterministic, provider: 'mock' };
+    const highlights = parsed.map((h) => String(h || '').trim());
+    if (highlights.some((h) => !h)) return { highlights: deterministic, provider: 'mock' };
+    if (!highlights.every((h) => isGrounded(h, facts))) return { highlights: deterministic, provider: 'mock' };
+    return { highlights, provider: 'openai-compatible' };
+  } catch {
+    return { highlights: deterministic, provider: 'mock' };
+  }
+}
+
+module.exports = { commentary, moderate, answerQuestion, summarizeInnings };

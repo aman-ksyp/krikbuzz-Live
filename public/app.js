@@ -11,6 +11,7 @@ const state = {
   pred: null,
   chatCount: 0,
   match: null,
+  summary: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -227,6 +228,30 @@ function restoreScoreFromBalls() {
   };
 }
 
+/* ---------- AI innings summary ---------- */
+function renderSummary() {
+  const card = $('innings-summary-card');
+  const list = $('summary-highlights');
+  const meta = $('summary-meta');
+  if (!card || !list || !meta) return;
+  const s = state.summary;
+  if (!s || !Array.isArray(s.highlights) || !s.highlights.length) {
+    card.hidden = true;
+    list.innerHTML = '';
+    meta.textContent = '';
+    return;
+  }
+  const score = s.score || {};
+  meta.textContent = `Innings ${s.innings} · ${score.runs ?? 0}/${score.wickets ?? 0} in ${score.overText ?? '0.0'} ov`;
+  list.innerHTML = '';
+  for (const h of s.highlights.slice(0, 3)) {
+    const li = document.createElement('li');
+    li.textContent = h;
+    list.appendChild(li);
+  }
+  card.hidden = false;
+}
+
 /* ---------- WebSocket ---------- */
 function setConn(stateName, label) {
   const dot = $('conn-dot');
@@ -267,12 +292,17 @@ function connectWs() {
       state.seen.clear();
       state.lastSeq = typeof msg.seq === 'number' ? msg.seq : 0;
       state.score = null;
+      state.summary = null;
+      renderSummary();
       renderFeed();
       resyncAll();
       loadPredictionState();
     } else if (msg.type === 'innings_end') {
       // Next innings started; ignore the over-end half we already synced via ball replay.
       loadPredictionState();
+    } else if (msg.type === 'innings_summary') {
+      state.summary = msg;
+      renderSummary();
     } else if (msg.type === 'match_end') {
       loadPredictionState();
       loadLeaderboard();
