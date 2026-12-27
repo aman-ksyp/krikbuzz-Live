@@ -1,9 +1,14 @@
+const MAX_FEED_BALLS = 200;
+const MAX_SEEN_SEQS = MAX_FEED_BALLS * 2;
+const MAX_CHAT_MESSAGES = 50;
+
 const state = {
   matchId: 'demo',
   token: localStorage.getItem('kb_token') || null,
   user: JSON.parse(localStorage.getItem('kb_user') || 'null'),
   lastSeq: 0,
   seen: new Set(),
+  seenOrder: [],
   balls: [],
   score: null,
   ws: null,
@@ -14,6 +19,9 @@ const state = {
   chatSeen: new Set(),
   match: null,
   summary: null,
+  reconnectTimer: null,
+  connectionGeneration: 0,
+  leaderboardTimer: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -38,6 +46,7 @@ async function api(path, { method = 'GET', body, auth = false } = {}) {
     err.status = res.status;
     throw err;
   }
+  if (!data) throw new Error('Incomplete server response');
   return data;
 }
 
@@ -131,6 +140,8 @@ function describeBall(b) {
 function renderScore() {
   if (!state.score) return;
   const s = state.score;
+  $('score-error').hidden = true;
+  $('score-retry').hidden = true;
   $('score-loading').hidden = true;
   $('score-body').hidden = false;
   $('score-runs').textContent = `${s.runs}/${s.wickets}`;
@@ -152,6 +163,8 @@ function renderScore() {
 }
 
 function renderFeed() {
+  $('feed-error').hidden = true;
+  $('feed-retry').hidden = true;
   $('feed-count').textContent = `${state.balls.length} ball${state.balls.length === 1 ? '' : 's'}`;
   $('feed-empty').hidden = state.balls.length > 0;
   const list = $('feed-list');
@@ -183,15 +196,26 @@ function renderFeed() {
   list.appendChild(frag);
 }
 
-function addBall(ball, score) {
-  if (!ball || typeof ball.seq !== 'number') return;
-  if (state.seen.has(ball.seq)) return;
-  state.seen.add(ball.seq);
+function rememberSeq(seq) {
+  if (state.seen.has(seq)) return;
+  state.seen.add(seq);
+  state.seenOrder.push(seq);
+  while (state.seenOrder.length > MAX_SEEN_SEQS) state.seen.delete(state.seenOrder.shift());
+}
+
+function addBall(ball, score, replay = false) {
+  if (!Number.isSafeInteger(ball?.seq) || ball.seq <= state.lastSeq) return;
+  rememberSeq(ball.seq);
+  const previous = state.balls.at(-1);
   state.balls.push(ball);
-  state.balls.sort((a, b) => a.seq - b.seq);
-  if (ball.seq > state.lastSeq) state.lastSeq = ball.seq;
+  if (state.balls.length > MAX_FEED_BALLS) state.balls.shift();
+  state.lastSeq = ball.seq;
   if (score) state.score = score;
-  else restoreScoreFromBalls();
+  else restoreScoreFromBalls([ball], previous && previous.innings === ball.innings ? state.score : null);
+  if (replay) return;
+  $('feed-empty').hidden = true;
+  $('feed-error').hidden = true;
+  $('feed-retry').hidden = true;
   renderScore();
   renderFeed();
   if (ball.legal && ball.ballInOver >= 6) loadLeaderboard();
@@ -201,14 +225,10 @@ function addBall(ball, score) {
 }
 
 /* Local scoreboard fallback if the server didn't attach one (replay path). */
-function restoreScoreFromBalls() {
-  let runs = 0, wickets = 0, legalBalls = 0, fours = 0, sixes = 0, extras = 0;
-  let latestInnings = 1;
-  for (const b of state.balls) {
-    const inn = b.innings || 1;
-    if (inn > latestInnings) latestInnings = inn;
-  }
-  for (const b of state.balls) {
+function scoreFromBalls(balls, prefix = null) {
+  let { runs = 0, wickets = 0, legalBalls = 0, fours = 0, sixes = 0, extras = 0 } = prefix || {};
+  const latestInnings = balls.at(-1)?.innings || 1;
+  for (const b of balls) {
     if ((b.innings || 1) !== latestInnings) continue;
     runs += (b.runs || 0) + (b.extras || 0);
     extras += b.extras || 0;
@@ -217,7 +237,7 @@ function restoreScoreFromBalls() {
     if (b.runs === 6) sixes += 1;
     if (b.legal) legalBalls += 1;
   }
-  state.score = {
+  return {
     runs,
     wickets,
     legalBalls,
@@ -228,6 +248,10 @@ function restoreScoreFromBalls() {
     overText: `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`,
     runRate: legalBalls > 0 ? +(runs / (legalBalls / 6)).toFixed(2) : 0,
   };
+}
+
+function restoreScoreFromBalls(balls = state.balls, prefix = null) {
+  state.score = scoreFromBalls(balls, prefix);
 }
 
 /* ---------- AI innings summary ---------- */
@@ -269,6 +293,10 @@ function connectWs() {
   setConn('', 'Connecting…');
   const ws = new WebSocket(url);
   state.ws = ws;
+  state.connectionGeneration += 1;
+  let replaying = true;
+  let replayed = false;
+  let overEnded = false;
   let updatesDuringRefresh;
   function refresh(full) {
     if (full) state.fullHistoryPending = true;
@@ -280,6 +308,11 @@ function connectWs() {
   }
 
   ws.onopen = () => {
+    if (state.ws !== ws) return;
+    if (state.reconnectTimer) {
+      clearTimeout(state.reconnectTimer);
+      state.reconnectTimer = null;
+    }
     state.reconnectDelay = 500;
     setConn('online', 'Live');
     loadChat();
@@ -293,7 +326,11 @@ function connectWs() {
       return;
     }
     if (msg.type === 'ball') {
-      addBall(msg.ball, msg.score);
+      if (replaying) {
+        replayed = true;
+        if (msg.ball.legal && msg.ball.ballInOver >= 6) overEnded = true;
+      }
+      addBall(msg.ball, msg.score, replaying);
     } else if (msg.type === 'commentary_update') {
       if (typeof msg.commentary !== 'string' || !msg.commentary.trim()) return;
       updatesDuringRefresh?.set(msg.seq, msg.commentary);
@@ -303,6 +340,13 @@ function connectWs() {
         renderFeed();
       }
     } else if (msg.type === 'connected') {
+      replaying = false;
+      if (replayed) {
+        renderScore();
+        renderFeed();
+        loadPredictionState();
+        if (overEnded) loadLeaderboard();
+      }
       setConn('online', `Live · ${msg.connections} watching`);
       if (state.fullHistoryPending || state.balls.length) refresh(state.fullHistoryPending);
     } else if (msg.type === 'replay_truncated') {
@@ -311,13 +355,14 @@ function connectWs() {
       // A fresh innings cycle started: drop stale local balls and resume from the reset seq.
       state.balls = [];
       state.seen.clear();
+      state.seenOrder = [];
       state.lastSeq = typeof msg.seq === 'number' ? msg.seq : 0;
       restoreScoreFromBalls();
       renderScore();
       state.summary = null;
       renderSummary();
       renderFeed();
-      refresh(true);
+      if (!replaying) refresh(true);
       refreshCyclePanels();
     } else if (msg.type === 'innings_end') {
       // Next innings started; ignore the over-end half we already synced via ball replay.
@@ -334,11 +379,16 @@ function connectWs() {
   };
   ws.onclose = () => {
     if (state.ws !== ws) return;
+    if (replaying && replayed) { renderScore(); renderFeed(); }
     setConn('offline', 'Reconnecting…');
     state.ws = null;
     const delay = state.reconnectDelay;
     state.reconnectDelay = Math.min(delay * 2, 8000);
-    setTimeout(connectWs, delay);
+    const generation = state.connectionGeneration;
+    state.reconnectTimer = setTimeout(() => {
+      state.reconnectTimer = null;
+      if (state.ws === null && state.connectionGeneration === generation) connectWs();
+    }, delay);
   };
   ws.onerror = () => {
     try {
@@ -347,28 +397,53 @@ function connectWs() {
   };
 }
 
+// Accumulate the innings across pages, retaining only the visible history window.
+async function readHistory(isCurrent) {
+  let cursor = 0, cycleStart, score, innings;
+  let tail = [];
+  let continuous = true;
+  while (true) {
+    const { balls } = await api(`/api/matches/${state.matchId}/balls?since=${cursor}&limit=5000`);
+    if (!isCurrent()) return null;
+    if (!Array.isArray(balls)) throw new Error('Missing ball history');
+    for (const ball of balls) {
+      if (!Number.isSafeInteger(ball?.seq) || ball.seq <= cursor) throw new Error('Invalid ball history');
+      if (cursor && ball.seq !== cursor + 1) continuous = false;
+      cycleStart ??= ball.seq;
+      cursor = ball.seq;
+    }
+    if (balls.length) {
+      const latest = balls.at(-1).innings;
+      score = scoreFromBalls(balls, innings === latest ? score : null);
+      innings = latest;
+      tail = tail.concat(balls).slice(-MAX_FEED_BALLS);
+    }
+    if (balls.length < 5000) return { tail, cycleStart, score, continuous };
+  }
+}
+
 async function refreshHistory(ws, full, updates) {
   const balls = state.balls;
   try {
-    const data = await api(`/api/matches/${state.matchId}/balls?since=0&limit=5000`);
-    if (state.ws !== ws || state.balls !== balls) return;
-    // Ascending since=0 history is limited at the tail, unlike WebSocket replay.
-    const list = data?.balls;
-    if (!Array.isArray(list) || !list.length || list.some((b, i) =>
-      !Number.isSafeInteger(b?.seq) || b.seq <= 0 || (i && b.seq <= list[i - 1].seq))) return;
-    const cycleStart = list[0].seq;
+    const current = () => state.ws === ws && state.balls === balls;
+    const snapshot = await readHistory(current);
+    if (!current() || !snapshot?.tail.length || !snapshot.continuous) return;
+    const { tail: list, cycleStart } = snapshot;
     const newerCycle = balls.some((b) => b.seq < cycleStart);
     // Replay skips already seen sequences. Live text wins over an older HTTP snapshot.
     const history = new Map(list.map((b) => [b.seq, b]));
-    if (full || newerCycle) {
+    if (full || newerCycle || list.at(-1).seq > state.lastSeq) {
       for (const b of balls) {
-        if (b.seq >= cycleStart && !history.has(b.seq)) history.set(b.seq, b);
+        if (b.seq > list.at(-1).seq) history.set(b.seq, b);
       }
-      state.balls = [...history.values()].sort((a, b) => a.seq - b.seq);
+      const merged = [...history.values()].sort((a, b) => a.seq - b.seq);
+      if (full) state.fullHistoryPending = !merged.every((b, i) => b.seq === list[0].seq + i);
+      state.balls = merged.slice(-MAX_FEED_BALLS);
       state.seen = new Set(state.balls.map((b) => b.seq));
+      state.seenOrder = state.balls.map((b) => b.seq).slice(-MAX_SEEN_SEQS);
       const latest = state.balls.at(-1).seq;
       if (!state.score || latest > state.lastSeq || (newerCycle && state.lastSeq < cycleStart)) {
-        restoreScoreFromBalls();
+        state.score = snapshot.score;
       }
       state.lastSeq = Math.max(state.lastSeq, latest);
       renderScore();
@@ -385,10 +460,6 @@ async function refreshHistory(ws, full, updates) {
       if (text) b.commentary = text;
     }
     renderFeed();
-    // A capped history page can still leave a gap before the replayed tail.
-    if (full && state.balls.every((b, i) => b.seq === cycleStart + i)) {
-      state.fullHistoryPending = false;
-    }
   } catch {
     /* Required full merges remain pending until a later connection succeeds. */
   }
@@ -416,10 +487,16 @@ async function loadPredictionState() {
   try {
     const data = await api(`/api/matches/${state.matchId}/predictions/current`, { auth: !!state.token });
     if (request !== predictionRequest) return;
+    $('pred-retry').hidden = true;
     state.pred = data;
     updatePredictionUI();
-  } catch {
-    /* non-fatal */
+  } catch (err) {
+    if (request !== predictionRequest) return;
+    state.pred = null;
+    $('pred-status').textContent = 'Predictions are temporarily unavailable.';
+    $('pred-msg').textContent = err.message;
+    $('pred-retry').hidden = false;
+    document.querySelectorAll('.bucket').forEach((button) => { button.disabled = true; });
   }
 }
 
@@ -434,6 +511,7 @@ function updatePredictionUI() {
     $('pred-status').textContent = 'Sign in to predict the next over.';
     buttons.forEach((b) => {
       b.disabled = true;
+      b.setAttribute('aria-pressed', 'false');
       b.classList.remove('selected');
     });
     msg.textContent = '';
@@ -443,7 +521,9 @@ function updatePredictionUI() {
     $('pred-status').textContent = `You picked ${mine.bucket} for this over.`;
     buttons.forEach((b) => {
       b.disabled = true;
-      b.classList.toggle('selected', b.dataset.bucket === mine.bucket);
+      const selected = b.dataset.bucket === mine.bucket;
+      b.classList.toggle('selected', selected);
+      b.setAttribute('aria-pressed', String(selected));
     });
     msg.textContent = mine.scored ? `Scored: ${mine.points} pts` : 'Locked in. Good luck!';
     return;
@@ -452,6 +532,7 @@ function updatePredictionUI() {
     $('pred-status').textContent = 'Predictions are locked — this over has started.';
     buttons.forEach((b) => {
       b.disabled = true;
+      b.setAttribute('aria-pressed', 'false');
       b.classList.remove('selected');
     });
     msg.textContent = 'Wait for the next over to open.';
@@ -460,6 +541,7 @@ function updatePredictionUI() {
   $('pred-status').textContent = 'How many runs will the next over produce?';
   buttons.forEach((b) => {
     b.disabled = false;
+    b.setAttribute('aria-pressed', 'false');
     b.classList.remove('selected');
   });
   msg.textContent = '';
@@ -474,7 +556,8 @@ document.querySelectorAll('.bucket').forEach((btn) => {
     const pred = state.pred;
     if (!pred) return;
     const msg = $('pred-msg');
-    msg.textContent = '';
+    msg.textContent = 'Saving prediction…';
+    btn.disabled = true;
     try {
       await api(`/api/matches/${state.matchId}/predictions`, {
         method: 'POST',
@@ -484,19 +567,29 @@ document.querySelectorAll('.bucket').forEach((btn) => {
       msg.textContent = `Prediction saved: ${btn.dataset.bucket}`;
       await loadPredictionState();
     } catch (err) {
-      msg.textContent = err.message;
+      await loadPredictionState();
+      msg.textContent = `Could not save prediction: ${err.message}`;
     }
   });
+});
+
+$('pred-retry').addEventListener('click', () => {
+  $('pred-retry').hidden = true;
+  loadPredictionState();
 });
 
 /* ---------- Leaderboard ---------- */
 let leaderboardRequest = 0;
 async function loadLeaderboard() {
   const request = ++leaderboardRequest;
+  $('lb-loading').hidden = false;
+  $('lb-empty').hidden = true;
   try {
     const data = await api(`/api/matches/${state.matchId}/leaderboard`);
     if (request !== leaderboardRequest) return;
     const list = $('lb-list');
+    $('lb-error').hidden = true;
+    $('lb-retry').hidden = true;
     const items = data.leaderboard || [];
     $('lb-empty').hidden = items.length > 0;
     list.innerHTML = '';
@@ -514,10 +607,20 @@ async function loadLeaderboard() {
       li.append(rank, name, pts);
       list.appendChild(li);
     });
-  } catch {
-    /* non-fatal */
+  } catch (err) {
+    if (request !== leaderboardRequest) return;
+    $('lb-error').hidden = false;
+    $('lb-error').textContent = `Could not load leaderboard: ${err.message}`;
+    $('lb-retry').hidden = false;
+  } finally {
+    if (request === leaderboardRequest) $('lb-loading').hidden = true;
   }
 }
+
+$('lb-retry').addEventListener('click', () => {
+  $('lb-retry').hidden = true;
+  loadLeaderboard();
+});
 
 /* ---------- Chat ---------- */
 let chatDuringLoad;
@@ -525,9 +628,13 @@ async function loadChat() {
   const ws = state.ws;
   const pending = new Map();
   chatDuringLoad = pending;
+  $('chat-loading').hidden = false;
+  $('chat-empty').hidden = true;
   try {
     const data = await api(`/api/matches/${state.matchId}/chat?limit=50`);
     if (ws !== state.ws || chatDuringLoad !== pending || !Array.isArray(data?.messages)) return;
+    $('chat-error').textContent = '';
+    $('chat-retry').hidden = true;
     // The history snapshot can predate a WebSocket delivery or the sender's POST response.
     for (const m of data.messages) pending.set(m.id, m);
     chatDuringLoad = null;
@@ -535,10 +642,13 @@ async function loadChat() {
     state.chatSeen.clear();
     $('chat-empty').hidden = pending.size > 0;
     for (const m of [...pending.values()].sort((a, b) => a.id - b.id)) appendChatItem(m);
-  } catch {
-    /* Keep the current chat if history is unavailable. */
+  } catch (err) {
+    if (ws !== state.ws || chatDuringLoad !== pending) return;
+    $('chat-error').textContent = `Could not load chat: ${err.message}`;
+    $('chat-retry').hidden = false;
   } finally {
     if (chatDuringLoad === pending) chatDuringLoad = null;
+    if (!chatDuringLoad) $('chat-loading').hidden = true;
   }
 }
 
@@ -546,6 +656,7 @@ function appendChatItem(m) {
   if (!m || (m.id != null && state.chatSeen.has(m.id))) return;
   if (m.id != null) {
     state.chatSeen.add(m.id);
+    if (state.chatSeen.size > MAX_CHAT_MESSAGES) state.chatSeen.delete(state.chatSeen.values().next().value);
     chatDuringLoad?.set(m.id, m);
   }
   const list = $('chat-list');
@@ -559,8 +670,15 @@ function appendChatItem(m) {
   text.textContent = m.text;
   li.append(user, text);
   list.appendChild(li);
+  while (list.children && list.children.length > MAX_CHAT_MESSAGES) list.removeChild(list.firstElementChild);
+  state.chatCount = Math.min(state.chatCount + 1, MAX_CHAT_MESSAGES);
   list.scrollTop = list.scrollHeight;
 }
+
+$('chat-retry').addEventListener('click', () => {
+  $('chat-retry').hidden = true;
+  loadChat();
+});
 
 $('chat-form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -624,43 +742,66 @@ document.querySelectorAll('.chip').forEach((chip) => {
 });
 
 /* ---------- Boot ---------- */
+$('score-retry').addEventListener('click', () => boot());
+$('feed-retry').addEventListener('click', () => boot());
+
+let booting = false;
 async function boot() {
+  if (booting) return;
+  booting = true;
+  const previous = state.ws;
+  state.ws = null;
+  previous?.close();
+  if (state.reconnectTimer) clearTimeout(state.reconnectTimer);
+  $('score-loading').hidden = false;
+  $('feed-loading').hidden = false;
+  $('feed-empty').hidden = true;
   renderAuth();
   try {
     const data = await api('/api/matches');
     const match = data.matches.find((m) => m.id === state.matchId) || data.matches[0];
-    if (match) {
-      state.matchId = match.id;
-      state.match = match;
-      $('match-title').textContent = match.title;
-      state.score = match.scoreboard;
-      renderScore();
-    }
+    if (!match) throw new Error('No match available');
+    state.matchId = match.id;
+    state.match = match;
+    $('match-title').textContent = match.title;
+    state.score = match.scoreboard;
+    renderScore();
   } catch (err) {
     $('score-loading').hidden = true;
     const errEl = $('score-error');
     errEl.hidden = false;
+    $('match-title').textContent = state.match?.title || state.matchId;
+    $('score-retry').hidden = false;
     errEl.textContent = `Could not load match: ${err.message}`;
   }
 
   // Initial history, then live socket (reconnect replays only what we missed).
   try {
-    const data = await api(`/api/matches/${state.matchId}/balls?since=0&limit=2000`);
-    state.balls = data.balls;
+    const snapshot = await readHistory(() => true);
+    if (!snapshot.continuous) throw new Error('Match changed during recovery');
+    state.balls = snapshot.tail;
     state.seen = new Set(state.balls.map((b) => b.seq));
+    state.seenOrder = state.balls.map((b) => b.seq).slice(-MAX_SEEN_SEQS);
     state.lastSeq = state.balls.length ? state.balls[state.balls.length - 1].seq : 0;
-    restoreScoreFromBalls();
+    state.score = snapshot.score || scoreFromBalls([]);
     renderScore();
     renderFeed();
-  } catch {
-    $('feed-empty').textContent = 'Could not load balls. Retrying on reconnect…';
+  } catch (err) {
+    $('feed-empty').hidden = true;
+    $('feed-error').hidden = false;
+    $('feed-error').textContent = `Could not load balls: ${err.message}`;
+    $('feed-retry').hidden = false;
   }
 
-  await Promise.all([loadChat(), loadLeaderboard(), loadPredictionState()]);
+  $('feed-loading').hidden = true;
+  booting = false;
   connectWs();
+  loadChat();
+  loadLeaderboard();
+  loadPredictionState();
 
   // Poll leaderboard lightly as a fallback to WS events.
-  setInterval(loadLeaderboard, 15000);
+  if (!state.leaderboardTimer) state.leaderboardTimer = setInterval(loadLeaderboard, 15000);
 }
 
 boot();

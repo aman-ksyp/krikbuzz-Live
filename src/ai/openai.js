@@ -2,7 +2,7 @@
 
 const config = require('../config');
 const mock = require('./mock');
-const { isGrounded } = require('./facts');
+const { describeBall } = require('./facts');
 
 /**
  * OpenAI-compatible chat completions adapter.
@@ -39,29 +39,22 @@ async function chat(messages, { maxTokens = 80 } = {}) {
   }
 }
 
-function factPrompt(facts) {
-  return `You are a cricket commentator for "${facts.match.title}". Use ONLY the facts below. Never invent numbers or events. Reply with one short line.\nFACTS: ${JSON.stringify({
-    score: facts.score,
-    match: facts.match,
-    topScorer: facts.topScorer,
-    topWicketTaker: facts.topWicketTaker,
-  })}`;
+// Selection, not free-form generation: every accepted claim is constructed from
+// the relevant delivery or query result, never a bag of numbers from the match.
+async function chooseLine(choices, request, maxTokens) {
+  return chat([
+    { role: 'system', content: `Select one suitable line verbatim. Return only that line. Choices: ${JSON.stringify(choices)}` },
+    { role: 'user', content: request },
+  ], { maxTokens });
 }
 
-async function commentary({ ball, score, facts }) {
+async function commentary({ ball, score }) {
   const deterministic = mock.commentary({ ball, score });
   if (!config.aiApiKey) return deterministic;
   try {
-    const text = await chat(
-      [
-        { role: 'system', content: factPrompt(facts || { match: { title: 'match' }, score }) },
-        { role: 'user', content: `Ball event: ${JSON.stringify(ball)}` },
-      ],
-      { maxTokens: 60 }
-    );
-    if (!text) return deterministic;
-    if (facts && !isGrounded(text, facts)) return deterministic;
-    return text;
+    const choices = [deterministic, describeBall(ball)];
+    const text = await chooseLine(choices, 'Pick concise live cricket commentary for this delivery.', 60);
+    return choices.includes(text) ? text : deterministic;
   } catch {
     return deterministic;
   }
@@ -69,7 +62,7 @@ async function commentary({ ball, score, facts }) {
 
 async function moderate(text) {
   const deterministic = mock.moderate(text);
-  if (!config.aiApiKey) return deterministic;
+  if (!deterministic.allowed || !config.aiApiKey) return deterministic;
   try {
     const out = await chat(
       [
@@ -92,24 +85,17 @@ async function moderate(text) {
 
 async function answerQuestion(question, facts) {
   const deterministic = mock.answerQuestion(question, facts);
-  if (!config.aiApiKey) return deterministic;
+  if (!deterministic.grounded || !config.aiApiKey) return deterministic;
   try {
-    const out = await chat(
-      [
-        {
-          role: 'system',
-          content: `You are "Ask the Match". Answer ONLY from the FACTS JSON. If the answer is not in the facts, reply exactly: "I don't have that information in this match's data." Never invent stats. Keep it to one or two sentences.\nFACTS: ${JSON.stringify(
-            facts
-          )}`,
-        },
-        { role: 'user', content: question },
-      ],
-      { maxTokens: 120 }
-    );
-    if (!out) return deterministic;
-    if (out.trim() === mock.refusal()) return { answer: mock.refusal(), grounded: false };
-    if (!isGrounded(out, facts)) return deterministic;
-    return { answer: out, grounded: true };
+    const choices = [deterministic.answer];
+    if (deterministic.answer === mock.answerQuestion('What is the score?', facts).answer) {
+      const team = facts.battingTeam || facts.match.teamA;
+      const runs = facts.score.runs;
+      choices.push(`${team} have ${runs} run${runs === 1 ? '' : 's'}.`);
+    }
+    const out = await chooseLine(choices, question, 120);
+    if (out === mock.refusal()) return { answer: out, grounded: false };
+    return choices.includes(out) ? { answer: out, grounded: true } : deterministic;
   } catch {
     return deterministic;
   }
@@ -120,23 +106,22 @@ async function summarizeInnings({ facts }) {
   if (!deterministic) return null;
   if (!config.aiApiKey) return { highlights: deterministic, provider: 'mock' };
   try {
-    const out = await chat(
-      [
-        {
-          role: 'system',
-          content: `You write a short cricket innings summary for "${facts.match.title}". Use ONLY the FACTS JSON. Never invent numbers, players or events. Reply with a JSON array of exactly 3 short highlight strings, each grounded in the facts.\nFACTS: ${JSON.stringify(
-            facts
-          )}`,
-        },
-        { role: 'user', content: 'Summarize this innings in exactly 3 highlights.' },
-      ],
-      { maxTokens: 200 }
-    );
-    const parsed = JSON.parse(out.replace(/```json|```/g, '').trim());
-    if (!Array.isArray(parsed) || parsed.length !== 3) return { highlights: deterministic, provider: 'mock' };
-    const highlights = parsed.map((h) => String(h || '').trim());
-    if (highlights.some((h) => !h)) return { highlights: deterministic, provider: 'mock' };
-    if (!highlights.every((h) => isGrounded(h, facts))) return { highlights: deterministic, provider: 'mock' };
+    const { score, topScorer } = facts;
+    const choices = [
+      ...deterministic,
+      `${facts.battingTeam} finished on ${score.runs}/${score.wickets} in ${score.overs} overs.`,
+      `${topScorer.name} top-scored with ${topScorer.runs} runs.`,
+      `Run rate was ${score.runRate}.`,
+    ];
+    const out = await chat([
+      { role: 'system', content: `Return a JSON array of three distinct highlights selected verbatim from ${JSON.stringify(choices)}` },
+      { role: 'user', content: 'Summarize this innings.' },
+    ], { maxTokens: 200 });
+    const highlights = JSON.parse(out.replace(/```json|```/g, '').trim());
+    if (!Array.isArray(highlights) || highlights.length !== 3 || new Set(highlights).size !== 3 ||
+        !highlights.every((line) => choices.includes(line))) {
+      return { highlights: deterministic, provider: 'mock' };
+    }
     return { highlights, provider: 'openai-compatible' };
   } catch {
     return { highlights: deterministic, provider: 'mock' };

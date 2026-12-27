@@ -88,6 +88,8 @@ button, input { font: inherit; color: inherit; }
 .summary-list li::marker { color: var(--accent, #6ea8fe); font-weight: 700; }
 
 .card {
+  min-width: 0;
+  overflow-wrap: anywhere;
   background: linear-gradient(180deg, var(--card), var(--card-2));
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -107,7 +109,7 @@ button, input { font: inherit; color: inherit; }
 .badge.live { background: rgba(255, 93, 108, 0.15); color: var(--danger); border: 1px solid rgba(255, 93, 108, 0.4); animation: pulse 1.6s infinite; }
 @keyframes pulse { 50% { opacity: 0.55; } }
 
-.ball-strip { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; min-height: 28px; }
+.ball-strip { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; min-height: 28px; overflow: hidden; }
 .ball-pill {
   min-width: 28px; height: 28px; padding: 0 6px; border-radius: 999px;
   display: grid; place-items: center; font-size: 12px; font-weight: 700;
@@ -135,7 +137,7 @@ button, input { font: inherit; color: inherit; }
 
 .pred-buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0 6px; }
 .bucket {
-  display: flex; flex-direction: column; gap: 2px; align-items: center;
+  min-height: 56px; display: flex; flex-direction: column; gap: 2px; align-items: center;
   padding: 10px 6px; border-radius: 12px; cursor: pointer;
   background: rgba(255,255,255,0.04); border: 1px solid var(--border);
   transition: transform 0.1s, border-color 0.15s, background 0.15s;
@@ -164,7 +166,7 @@ button, input { font: inherit; color: inherit; }
 }
 .row input:focus { border-color: var(--accent); }
 .btn {
-  padding: 10px 14px; border-radius: 10px; cursor: pointer; font-weight: 600;
+  min-height: 44px; padding: 10px 14px; border-radius: 10px; cursor: pointer; font-weight: 600;
   background: linear-gradient(135deg, var(--accent), #19a98a); color: #04120e; border: 1px solid transparent;
 }
 .btn:hover { filter: brightness(1.06); }
@@ -178,6 +180,17 @@ button, input { font: inherit; color: inherit; }
 .ask-answer { margin-top: 10px; font-size: 14px; line-height: 1.45; min-height: 20px; }
 .ask-answer.refused { color: var(--muted); font-style: italic; }
 .error-text { color: var(--danger); min-height: 18px; margin-top: 6px; }
+.retry { margin-top: 8px; min-height: 40px; }
+
+@media (max-width: 480px) {
+  .topbar { padding: 10px 12px; flex-wrap: wrap; }
+  #auth-btn { max-width: 100%; overflow-wrap: anywhere; }
+  .layout { padding: 10px 8px 28px; gap: 10px; }
+  .card { padding: 12px; }
+  .row { align-items: stretch; }
+  .row input { font-size: 16px; }
+  .row .btn { padding-inline: 12px; }
+}
 
 .dialog {
   border: 1px solid var(--border); border-radius: var(--radius); padding: 18px;

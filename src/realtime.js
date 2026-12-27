@@ -4,14 +4,22 @@ const { WebSocketServer } = require('ws');
 const config = require('./config');
 const { deriveScoreboard } = require('./scoring');
 
-/**
- * WebSocket hub.
- * - One room per match: room = Map<socket, { lastSeq }>
- * - On connect with ?since=N, replays every ball with seq > N in order to that socket,
- *   then attaches it to live broadcasts.
- */
+const MAX_PENDING_BYTES = 1024 * 1024;
+
+function advanceScore(scores, ball) {
+  const score = scores.get(ball.innings) || deriveScoreboard([]);
+  const delta = deriveScoreboard([ball]);
+  for (const key of ['runs', 'extras', 'wickets', 'legalBalls', 'fours', 'sixes']) score[key] += delta[key];
+  score.overs = Math.floor(score.legalBalls / 6);
+  score.overText = `${score.overs}.${score.legalBalls % 6}`;
+  score.runRate = score.legalBalls ? +(score.runs / (score.legalBalls / 6)).toFixed(2) : 0;
+  scores.set(ball.innings, score);
+  return score;
+}
+
 function createHub({ store }) {
   const rooms = new Map(); // matchId -> Set<WebSocket>
+  const replaying = new WeakMap();
   let wss = null;
 
   function room(matchId) {
@@ -28,13 +36,59 @@ function createHub({ store }) {
     if (!set) return;
     const payload = JSON.stringify(message);
     for (const ws of set) {
-      if (ws.readyState === 1) ws.send(payload);
+      if (ws.readyState !== 1) continue;
+      const pending = replaying.get(ws);
+      if (!pending) {
+        if (ws.bufferedAmount > MAX_PENDING_BYTES) ws.terminate();
+        else ws.send(payload);
+        continue;
+      }
+      pending.bytes += Buffer.byteLength(payload);
+      if (pending.bytes > MAX_PENDING_BYTES) {
+        ws.terminate();
+        continue;
+      }
+      if (message.type === 'match_reset') pending.reset = true;
+      pending.events.push(payload);
     }
   }
 
   function connections(matchId) {
     const set = rooms.get(matchId);
     return set ? set.size : 0;
+  }
+
+  async function connect(ws, matchId, since) {
+    room(matchId).add(ws);
+    const pending = { events: [], bytes: 0, reset: false };
+    if (Number.isFinite(since) && since >= 0) {
+      replaying.set(ws, pending);
+      const { boundary, through } = store.ballRange(matchId);
+      if (boundary > 0 && since <= boundary) send(ws, { type: 'match_reset', seq: boundary });
+      const cursor = Math.max(since, boundary);
+      const scores = cursor > boundary && cursor < through ? store.scorePrefix(matchId, cursor) : new Map();
+      try {
+        for await (const page of store.ballPages(matchId, cursor, through, config.replayLimit)) {
+          if (ws.readyState !== 1 || pending.reset) break;
+          // Wait for the final frame to flush before loading another page.
+          await new Promise((resolve, reject) => {
+            const flushed = (err) => err ? reject(err) : resolve();
+            for (const ball of page) {
+              const score = advanceScore(scores, ball);
+              const frame = JSON.stringify({ type: 'ball', seq: ball.seq, ball, score });
+              ws.send(frame, ball === page.at(-1) ? flushed : undefined);
+            }
+          });
+          if (ws.readyState !== 1 || pending.reset) break;
+        }
+      } catch (err) {
+        if (!pending.reset) throw err;
+      }
+      replaying.delete(ws);
+    }
+    if (ws.readyState !== 1) return;
+    send(ws, { type: 'connected', matchId, connections: connections(matchId) });
+    for (const event of pending.events) ws.send(event);
   }
 
   function attach(server) {
@@ -56,25 +110,7 @@ function createHub({ store }) {
           return;
         }
 
-        // Replay missed balls BEFORE registering for live broadcasts.
-        if (since !== null && Number.isFinite(since) && since >= 0) {
-          const all = store.getBallsSince(matchId, since, config.replayLimit + 1);
-          const truncated = all.length > config.replayLimit;
-          const missed = truncated ? all.slice(-config.replayLimit) : all;
-          if (truncated && missed.length) {
-            send(ws, { type: 'replay_truncated', from: missed[0].seq });
-          }
-          const allBalls = store.getBalls(matchId);
-          for (const ball of missed) {
-            const score = deriveScoreboard(
-              allBalls.filter((b) => b.innings === ball.innings && b.seq <= ball.seq)
-            );
-            send(ws, { type: 'ball', seq: ball.seq, ball, score });
-          }
-        }
-
-        room(matchId).add(ws);
-        send(ws, { type: 'connected', matchId, connections: connections(matchId) });
+        connect(ws, matchId, since).catch(() => ws.terminate());
 
         ws.on('message', (data) => {
           try {

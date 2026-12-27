@@ -12,4 +12,4 @@
 | 7 | Prediction target is the upcoming over; if the simulator cadence is very fast a fan still has roughly one over of real time | Low - window open for the whole preceding over (~99% of samples at default cadence) | Revisit if a pause window is added |
 | 8 | Per-IP login (10/min) and signup (5/min) limits are in memory | Counters reset on restart and are not shared across instances | Use shared counters if scaling out |
 | 9 | Chat reconnect loads the latest 50 messages | Longer disconnects may leave older messages outside the visible window | HTTP history supports up to 200 messages |
-| 10 | Client ball history recovery uses one page of 5000 | Very long cycles can leave gaps beyond that page | Paginate if larger cycles are needed |
+| 10 | Demo cycles discard prior balls and predictions | Replay is for the retained cycle, not an archive | Follow `match_reset` and continue from the boundary |

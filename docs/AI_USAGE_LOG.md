@@ -12,14 +12,14 @@ Missing credentials, timeouts, request failures and unusable output generally fa
 
 | Feature | Inputs and instruction | Application behavior |
 |---|---|---|
-| Ball commentary | System context includes match, score and leading performers. The user message supplies the structured delivery. Request one short line using only those facts. | Store and broadcast deterministic commentary immediately. Validate enrichment against the original innings snapshot; publish changed text by sequence only if the cycle is still current. |
-| Ask the Match | Supply match facts as JSON and the question separately. Request one or two sentences or the exact refusal below. | A trimmed canonical refusal returns `grounded: false`. Empty or numerically unsupported output falls back to rule-based answers or refusal. |
-| Chat moderation | Supply the submitted text and request JSON with a boolean `allowed` and a reason. Block abuse, hate, threats and spam; allow friendly banter. | Malformed decisions use local pattern checks, not a second model. Rejection returns HTTP 422 before insertion or broadcast. |
-| Innings summary (optional G2) | Supply completed-innings facts and request a JSON array of exactly three short highlights without invented players, numbers or events. | Validate count, nonempty text and numbers. Try deterministic highlights on failure; skip if insufficient. Emit asynchronously with the actual provider label; suppress stale results after reset. |
+| Ball commentary | Select one of two lines derived from the delivery and its scoreboard. | Store and broadcast deterministic commentary immediately. Validate enrichment against the original innings snapshot; publish changed text by sequence only if the cycle is still current. |
+| Ask the Match | Classify locally first. Send only supported questions and matching answer choices. | A trimmed canonical refusal returns `grounded: false`. Empty or nonmatching output falls back to rule-based answers or refusal. |
+| Chat moderation | Supply the submitted text and request JSON with a boolean `allowed` and a reason. Block abuse, hate, threats and spam; allow friendly banter. | Local blocks are final. Malformed decisions fall back to local checks. Rejection returns HTTP 422 before insertion or broadcast. |
+| Innings summary (optional G2) | Request a JSON array selecting three highlights from completed-innings lines. | Verify distinct lines against the supplied choices. Try deterministic highlights on failure; skip if insufficient. Emit asynchronously with the actual provider label; suppress stale results after reset. |
 
 ## Grounding limits
 
-[Fact construction and validation](../src/ai/facts.js) use stored match and ball records. Numeric validation checks whether numbers occur in the facts, not whether they describe the right player or event. Number-free claims are not independently verified. The canonical refusal is “I don't have that information in this match's data.”
+[Fact construction and validation](../src/ai/facts.js) use stored match and ball records. A number appearing elsewhere is not evidence for a claim. The adapter checks exact lines derived from the requested context, including number-free answers. The parser intentionally refuses unrecognized phrasing and historical context; external selection is not free-form generation. The canonical refusal is “I don't have that information in this match's data.”
 
 ## Verification evidence
 

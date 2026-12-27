@@ -58,8 +58,8 @@
 - Every ball has a global monotonic integer `seq` per match.
 - Client tracks the highest `seq` it has processed.
 - On reconnect it opens `/ws?matchId=<id>&since=<lastSeq>` (or calls `GET /api/matches/:id/balls?since=<lastSeq>`).
-- The server reads up to 501 ascending rows after `since`. If truncated, it sends `replay_truncated` then the last 500 of those rows. Replay precedes room registration and `connected`.
-- The client deduplicates balls by sequence. It reconciles commentary and missed resets from ascending HTTP history (`since=0&limit=5000`), retaining live updates. Incomplete full recovery retries on subsequent reconnects.
+- The hub registers the socket and captures an upper sequence before yielding. It reconstructs the innings score from prefix aggregates, flushes ascending batches of 500, sends `connected`, then drains queued broadcasts. Slow subscribers must reconnect if buffered events exceed 1 MiB. Reset supersedes deleted history.
+- The client deduplicates balls by sequence. It reconciles commentary and missed resets from ascending HTTP history (pages of 5000 from the last sequence), retaining live updates and the most recent 200 balls in memory. The feed renders 60. Incomplete full recovery retries on subsequent reconnects.
 
 ## Fan chat
 
@@ -67,7 +67,7 @@ Authenticated posts pass validation, moderation and per-user/per-match limits be
 
 ## Grounding
 
-`src/ai/facts.js` derives facts from stored match data. Provider prompts restrict responses to those facts. Numeric validation rejects unknown numbers but cannot verify every claim. Unsupported questions use the canonical refusal with `grounded: false`. See [AI usage and limitations](AI_USAGE_LOG.md).
+`src/ai/facts.js` derives facts from stored match data. The mock parser binds complete requests to current innings records. The external adapter accepts only precomputed lines for the selected question, delivery or innings. Numeric validation alone is not a semantic check. Unsupported questions use the canonical refusal with `grounded: false`. See [AI usage and limitations](AI_USAGE_LOG.md).
 
 ## Scaling limits (what breaks first at 100k fans)
 
@@ -75,7 +75,7 @@ Authenticated posts pass validation, moderation and per-user/per-match limits be
 2. **SQLite writer** — single writer serialises ball inserts/chat writes. Fix: Postgres with per-match partition + pooled writes.
 3. **Per-ball fan-out amplification** — one ball → N messages. Fix: Redis pub/sub per match, sticky/shared subscriptions, binary frames, and broadcast batching.
 4. **AI latency/cost** — synchronous generation per ball would throttle the feed. Mitigation: commentary is generated asynchronously and broadcast as an update event; provider is pluggable and swappable for a cheaper/batched model.
-5. **Replay storms after a network blip** — many reconnects reading the ball log at once. Fix: cache recent balls per match in memory (used by hub), rate-limit replay.
+5. **Replay storms after a network blip** — many reconnects reading the ball log at once. Fix: consider shared recent-ball caches and stagger reconnects behind a WebSocket-aware load balancer.
 
 ## Security notes
 

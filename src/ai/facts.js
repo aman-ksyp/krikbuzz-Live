@@ -37,7 +37,8 @@ function buildFacts(store, matchId, innings) {
   }
 
   const lastBall = inningsBalls[inningsBalls.length - 1] || null;
-  const currentOver = lastBall ? lastBall.over : 0;
+  const currentOver = currentInnings === match.current_innings && match.status !== 'completed'
+    ? match.current_over : lastBall?.over ?? 0;
   const currentOverBalls = inningsBalls.filter((b) => b.over === currentOver);
   const recentBalls = inningsBalls.slice(-12).map((b) => ({
     seq: b.seq,
@@ -68,7 +69,7 @@ function buildFacts(store, matchId, innings) {
   return {
     match: { id: match.id, title: match.title, teamA: match.team_a, teamB: match.team_b, status: match.status },
     innings: currentInnings,
-    over: match.current_over,
+    over: currentOver,
     battingTeam,
     target,
     lastSeq: match.last_seq,

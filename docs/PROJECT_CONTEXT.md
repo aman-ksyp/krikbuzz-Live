@@ -32,7 +32,7 @@ Build **Krikbuzz Live**: a real-time match centre any fan would keep open throug
 
 - `GET /api/health` → `{ "status": "ok" }`
 - `POST /api/auth/signup` `{email,password,name}` and `POST /api/auth/login` `{email,password}` → `{ token, user }`. Bearer token auth.
-- `GET /api/matches`; `GET /api/matches/:id/balls?since=<seq>` → `{ "balls": [...] }` (ascending after `seq`, default 1000, maximum 5000)
+- `GET /api/matches`; `GET /api/matches/:id/balls?since=<seq>` → `{ "balls": [...] }` (ascending after `seq`, all retained by default; explicit limit capped at 5000)
 - WebSocket `/ws?matchId=<id>&since=<seq>`: every ball is a JSON message with `type: "ball"` and increasing integer `seq`
 - `POST /api/matches/:id/predictions` `{innings, over, bucket}` with bucket `0-5` | `6-10` | `11+`
 - `GET /api/matches/:id/leaderboard`; `POST /api/matches/:id/chat` `{text}` → `{message}` plus a match-room `chat` event; `POST /api/matches/:id/ask` `{question}` → `{answer, grounded}`

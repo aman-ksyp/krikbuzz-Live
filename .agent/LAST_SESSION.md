@@ -1,5 +1,23 @@
 # LAST_SESSION
 
+## 2026-12-27 - Chunk 28
+- Verified the existing socket guard; added a regression in `tests/unit.test.js`. Updated `docs/{COMPLIANCE,TASKS,CHANGELOG}.md` and `.agent/{CURRENT_STATE,NEXT_STEPS,LAST_SESSION}.md`.
+- Syntax 9/9, unit 80/80, contract 26/26. No local test errors. Next: manual review of unstaged changes. Deployed latency and real provider evidence remain pending.
+
+## 2026-12-27 - Chunks 22-27
+- Completed local AI, replay, UI and persistence work. [Compliance](../docs/COMPLIANCE.md) lists files, commands and gaps. Unit 79/79, contracts 26/26; local browser smoke passed. No outstanding local test errors.
+- Next: manually review the unstaged diff; deployment and live-provider checks remain separate. Preserve pre-existing untracked audits.
+
+## 2026-12-27 — Chunk 25
+- Appended SQLite close/reopen integration coverage for users, balls, chat and scored predictions; added automatic simulator cadence and reset/restart assertions.
+- Targeted `node --test tests/unit.test.js`: 75/75 pass; no `src/services` fixes were required. Temporary SQLite files are cleaned up by the test.
+- Limitation: final cadence test uses a controlled clock; no production-load or wall-clock guarantee.
+
+## 2026-12-27 — Chunk 21
+- Added five cases in `tests/unit.test.js` for the existing `src/ai/mock.js` change. Updated `docs/{TASKS,CHANGELOG}.md` and `.agent/{CURRENT_STATE,NEXT_STEPS,LAST_SESSION}.md`.
+- Syntax passed, targeted 3/3, unit 73/73, contract 20/20. No blockers. Mock intent matching is phrase-based; live providers not tested.
+- Next: review the unstaged Chunk 21 diff.
+
 ## 2026-12-27 — Chunk 19
 - Confirmed server chat fan-out on `0924b2d`; fixed delayed history overwriting concurrent messages in `public/app.js`. Updated `tests/{unit,contract}.test.js`.
 - Updated README, `docs/{TECH_STACK,KNOWN_ISSUES,PROJECT_CONTEXT,ARCHITECTURE,API_REFERENCE,TASKS,CHANGELOG}.md` and `.agent/{CURRENT_STATE,LAST_SESSION,NEXT_STEPS,FILE_INDEX}.md`; added `docs/AI_USAGE_LOG.md`.

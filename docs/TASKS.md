@@ -1,5 +1,13 @@
 # TASKS
 
+- [x] Chunk 28: verify stale socket rejection and final submission checks.
+
+- [x] Chunks 22-27: local grounding, replay, client recovery and [compliance evidence](COMPLIANCE.md).
+- [ ] Manual review: approved live provider, deployed fan-out and assistive technology checks.
+
+- [x] Chunk 25: verify SQLite close/reopen persistence, simulator cadence/restart, innings and prediction scoring.
+- [x] Chunk 21: verify mock player-stat answers and unsupported-question refusals.
+
 Status: `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked
 
 ## Foundation
@@ -14,7 +22,7 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked
 - [x] AI service (mock + openai-compatible): commentary, moderation, grounded ask
 - [x] REST routes (contract)
 - [x] Web client (mobile-first)
-- [x] Tests (unit + contract) — 73 unit + 20 contract passing
+- [x] Tests (unit + contract) — 80 unit + 26 contract passing
 - [x] Chunk 19: room-scoped chat verification, reconnect history merge and submission docs including AI usage log.
 - [x] Chunk 18B: retry failed full history merges on ordinary reconnects.
 - [x] Chunks 17–18B: immediate delivery, delayed commentary, reconnect cycle recovery and simulator restart guard (completed and verified).

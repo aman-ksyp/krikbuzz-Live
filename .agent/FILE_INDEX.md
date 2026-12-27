@@ -12,6 +12,7 @@ Use this to locate files without scanning the repo.
 ## Docs
 | File | Purpose |
 |---|---|
+| `docs/COMPLIANCE.md` | local evidence, limits and manual review checklist |
 | `docs/PROJECT_CONTEXT.md` | requirements + contract |
 | `docs/ARCHITECTURE.md` | components, replay, grounding, scaling |
 | `docs/TECH_STACK.md` | stack |

@@ -159,6 +159,26 @@ test('mock AI: answers grounded questions and refuses unknown', () => {
 
   const unknownPlayer = mockAi.answerQuestion('How many runs did Dhoni score?', facts);
   assert.equal(unknownPlayer.grounded, false);
+
+  for (const question of [
+    'Where was Rohit born?',
+    'Who won the 2011 World Cup final?',
+    'What is Starc’s favorite food?',
+  ]) {
+    assert.deepEqual(mockAi.answerQuestion(question, facts), {
+      answer: mockAi.refusal(),
+      grounded: false,
+    }, question);
+  }
+
+  assert.deepEqual(mockAi.answerQuestion('How many runs did Rohit score?', facts), {
+    answer: 'Rohit has 21 runs from 15 balls (2 fours, 1 sixes).',
+    grounded: true,
+  });
+  assert.deepEqual(mockAi.answerQuestion('How many wickets has Starc taken?', facts), {
+    answer: 'Starc has 2 wickets and conceded 18 runs in 12 legal balls.',
+    grounded: true,
+  });
 });
 
 // ---- P0 Fix #1: innings lifecycle regression tests ----
@@ -1604,6 +1624,61 @@ test('ai: Ask distinguishes provider refusals from grounded answers and rejects 
   }
 });
 
+test('ai: only complete, innings-scoped questions can select stored player and team facts', async () => {
+  const { store, matchService } = makeHarness(2);
+  store.createMatch({ id: 'scope', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  for (let b = 1; b <= 6; b++) {
+    await matchService.appendBall('scope', ballInput(0, b, 1, { runs: b === 1 ? 4 : 0, wicket: b === 2 }));
+  }
+  const facts = buildFacts(store, 'scope');
+  for (const question of ['Rohit', 'Rohit career runs?', 'Who took the most wickets in 2011?',
+    'How many wickets did Gill take?', 'How many sixes did Dhoni hit?', 'What is the score for AUS?',
+    'Who is the top scorer in the second innings?', 'Who won over 1?', 'What is the required rate?',
+    'Is Starc married?', 'How many runs did Rohit and Gill score?']) {
+    assert.deepEqual(mockAi.answerQuestion(question, facts), { answer: mockAi.refusal(), grounded: false }, question);
+  }
+  for (const [question, expected] of [
+    ['What is IND’s score?', /IND are 4\/1/], ['Who took the most wickets?', /Starc leads.*1 wicket/],
+    ['How did Rohit perform in this match?', /Rohit has 4 runs/], ['How many runs in over 1?', /produced 4 runs/],
+    ['How many runs this over?', /over 2\) has 0 runs/], ['What is the run rate?', /rate is 4\./],
+  ]) {
+    const result = mockAi.answerQuestion(question, facts);
+    assert.equal(result.grounded, true, question);
+    assert.match(result.answer, expected);
+  }
+});
+
+test('ai: provider cannot swap players, reuse unrelated numbers or assert unsupported events', async () => {
+  const { store, matchService } = makeHarness(2);
+  store.createMatch({ id: 'claims', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  await matchService.appendBall('claims', ballInput(0, 1, 1, { runs: 4 }));
+  await matchService.appendBall('claims', ballInput(0, 2, 1, { batsman: 'Gill', runs: 2 }));
+  const facts = buildFacts(store, 'claims');
+  const config = require('../src/config');
+  const openai = require('../src/ai/openai');
+  const prev = saveAiConfig(config);
+  try {
+    config.aiApiKey = 'test-key';
+    for (const [question, text] of [
+      ['Rohit runs?', 'Rohit has 2 runs.'], ['Rohit runs?', 'Gill has 4 runs.'],
+      ['Who is batting?', 'AUS are batting.'], ['What is the score?', 'IND have won.'],
+      ['Where was Rohit born?', 'Rohit was born in Mumbai.'], ['Starc wickets?', 'Starc took 2 wickets.'],
+    ]) {
+      stubAiFetch(text);
+      assert.deepEqual(await openai.answerQuestion(question, facts), mockAi.answerQuestion(question, facts), text);
+    }
+    const delivery = { ball: facts.lastBall, score: facts.score, facts };
+    stubAiFetch('WICKET! Gill is out.');
+    assert.equal(await openai.commentary(delivery), mockAi.commentary(delivery));
+    stubAiFetch('Gill takes 2 off Starc');
+    assert.equal(await openai.commentary(delivery), 'Gill takes 2 off Starc');
+    stubAiFetch(JSON.stringify(['Gill top-scored with 4 runs.', 'IND won.', 'Run rate was 2.']));
+    assert.equal((await openai.summarizeInnings({ facts })).provider, 'mock');
+  } finally {
+    restoreAiConfig(config, prev);
+  }
+});
+
 test('ai: Groq GPT-OSS request uses max_completion_tokens and reasoning options', async () => {
   const { store, matchService } = makeHarness(1);
   store.createMatch({ id: 'ai-groq', title: 'T', teamA: 'IND', teamB: 'AUS' });
@@ -1775,4 +1850,180 @@ test('config: invalid AI_TOKEN_FIELD fails fast when loading config', () => {
   const bad = probeConfigTokenField('bogus_tokens');
   assert.notEqual(bad.status, 0);
   assert.match(bad.stderr, /AI_TOKEN_FIELD must be one of: max_tokens, max_completion_tokens/);
+});
+
+test('persistence: users, balls, scored predictions and chat survive SQLite close/reopen', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'krikbuzz-reopen-'));
+  const dbPath = path.join(dir, 'test.sqlite');
+  let db;
+  try {
+    db = initDb(dbPath);
+    const store = createStore(db);
+    const events = [];
+    const service = createMatchService({
+      store,
+      hub: { publish: (matchId, message) => events.push({ matchId, message }) },
+      ai: { commentary: async () => '' },
+      config: { matchMaxOvers: 2 },
+    });
+    const user = store.createUser({ email: 'persist@example.com', name: 'Persisted', passwordHash: 'hash' });
+    store.createMatch({ id: 'persist', title: 'Persist', teamA: 'IND', teamB: 'AUS' });
+    store.createPrediction({ matchId: 'persist', userId: user.id, innings: 1, over: 0, bucket: '6-10' });
+    store.addChat({ matchId: 'persist', userId: user.id, userName: user.name, text: 'Go team' });
+    for (let ball = 1; ball <= 6; ball++) {
+      await service.appendBall('persist', ballInput(0, ball, 1, { runs: 1 }));
+    }
+    assert.equal(store.getPrediction('persist', user.id, 1, 0).points, 10);
+    assert.equal(service.scoreboard('persist', 1).runs, 6);
+    db.close();
+    db = null;
+
+    db = initDb(dbPath);
+    const reopened = createStore(db);
+    assert.equal(reopened.getUserByEmail('persist@example.com').name, 'Persisted');
+    assert.deepEqual(reopened.getBalls('persist').map((ball) => ball.seq), [1, 2, 3, 4, 5, 6]);
+    assert.equal(reopened.getPrediction('persist', user.id, 1, 0).points, 10);
+    assert.deepEqual(reopened.getChat('persist').map((message) => message.text), ['Go team']);
+    assert.equal(reopened.getMatch('persist').last_seq, 6);
+    assert.ok(events.some(({ message }) => message.type === 'over_end' && message.scored === 1));
+  } finally {
+    if (db) db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('simulator: automatic cadence emits balls and tick reset restarts innings', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { store, matchService } = makeHarness(1);
+  store.createMatch({ id: 'demo', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  const config = { ...require('../src/config'), simulatorMatchId: 'demo', simulatorEnabled: true };
+  const simulator = createSimulator({ matchService, store, config });
+  let completed = false;
+  simulator.start();
+  try {
+    assert.equal(simulator.isRunning(), true);
+    assert.ok(config.simulatorIntervalMs > 0 && config.simulatorIntervalMs <= 3000);
+    for (let seq = 1; seq <= 30; seq++) {
+      t.mock.timers.tick(config.simulatorIntervalMs);
+      await new Promise(setImmediate);
+      const ball = store.getLastBall('demo');
+      assert.equal(ball.seq, seq);
+      assert.ok(ball.commentary && !/[\r\n]/.test(ball.commentary));
+      if (completed) {
+        assert.deepEqual([ball.innings, ball.over, ball.ballInOver], [1, 0, 1]);
+        assert.equal(store.getBalls('demo').length, 1);
+        break;
+      }
+      completed = store.getMatch('demo').status === 'completed';
+    }
+    assert.ok(completed && store.getMatch('demo').status === 'live');
+  } finally {
+    simulator.stop();
+  }
+  assert.equal(simulator.isRunning(), false);
+});
+
+test('client: history crosses 5000 without dropping early runs or replaying duplicates', async () => {
+  const requests = [];
+  const context = clientHarness((url) => {
+    if (!url.includes('/balls?')) return new Promise(() => {});
+    const cursor = Number(new URL(url, 'http://localhost').searchParams.get('since'));
+    requests.push(cursor);
+    const balls = Array.from({ length: cursor ? 3 : 5000 }, (_, i) => ({
+      seq: cursor + i + 1, innings: 1, legal: true, runs: 1,
+    }));
+    return { ok: true, json: async () => ({ balls }) };
+  });
+  const { state } = context.window.__krikbuzz;
+  context.connectWs();
+  await context.refreshHistory(state.ws, true, new Map());
+  assert.deepEqual(requests, [0, 5000]);
+  assert.equal(state.score.runs, 5003);
+  assert.equal(state.lastSeq, 5003);
+  assert.equal(state.balls.length, 200);
+  assert.equal(state.fullHistoryPending, false);
+  context.addBall({ seq: 1 }, { runs: 1 });
+  assert.equal(state.score.runs, 5003);
+  context.addBall({ seq: 5004, innings: 1, legal: true, runs: 2 });
+  assert.equal(state.score.runs, 5005);
+  assert.equal(state.balls.length, 200);
+});
+
+test('client: panel failures show retry instead of empty and successful retries clear errors', async () => {
+  let offline = true;
+  const context = clientHarness((url) => {
+    if (url === '/api/matches') return new Promise(() => {});
+    if (offline) throw new Error('offline');
+    return { ok: true, json: async () => ({ leaderboard: [], messages: [] }) };
+  });
+  const elements = {};
+  context.document.getElementById = (id) => elements[id] ??= {};
+  const reload = () => Promise.all([context.loadChat(), context.loadLeaderboard()]);
+  await reload();
+  for (const panel of ['lb', 'chat']) {
+    assert.match(elements[`${panel}-error`].textContent, /offline/);
+    assert.equal(elements[`${panel}-retry`].hidden, false);
+    assert.equal(elements[`${panel}-empty`].hidden, true);
+  }
+  offline = false;
+  await reload();
+  for (const panel of ['lb', 'chat']) {
+    assert.equal(elements[`${panel}-loading`].hidden, true);
+    assert.equal(elements[`${panel}-retry`].hidden, true);
+    assert.equal(elements[`${panel}-empty`].hidden, false);
+  }
+  assert.equal(elements['lb-error'].hidden, true);
+  assert.equal(elements['chat-error'].textContent, '');
+});
+
+test('client: ignores stale WebSocket messages after reconnect', () => {
+  const context = clientHarness(() => new Promise(() => {}));
+  const { state } = context.window.__krikbuzz;
+  context.connectWs();
+  const oldWs = state.ws;
+  context.connectWs();
+  const currentWs = state.ws;
+  oldWs.onmessage({ data: JSON.stringify({ type: 'ball', ball: { seq: 1, innings: 1, runs: 4 }, score: { runs: 4 } }) });
+  assert.equal(state.balls.length, 0);
+  currentWs.onmessage({ data: JSON.stringify({ type: 'ball', ball: { seq: 1, innings: 1, runs: 1 }, score: { runs: 1 } }) });
+  assert.deepEqual(Array.from(state.balls, (ball) => ball.seq), [1]);
+  assert.equal(state.score.runs, 1);
+});
+
+test('client: stale WebSocket events are ignored before reading data or updating the UI', () => {
+  const context = clientHarness(() => new Promise(() => {}));
+  const { state } = context.window.__krikbuzz;
+  const connection = {};
+  const element = context.document.getElementById;
+  context.document.getElementById = (id) => id === 'conn-dot' ? connection : element(id);
+  context.connectWs();
+  const stale = state.ws;
+  context.connectWs();
+  const active = state.ws;
+  active.onmessage({ data: JSON.stringify({
+    type: 'ball', ball: { seq: 1, commentary: 'Live' }, score: { runs: 1 },
+  }) });
+  const before = { ...connection };
+  let reads = 0;
+  for (const message of [
+    { type: 'commentary_update', seq: 1, commentary: 'Stale' },
+    { type: 'connected', connections: 99 },
+    { type: 'chat', message: { id: 7, text: 'Stale' } },
+    { type: 'innings_summary', highlights: ['Stale'] },
+    { type: 'replay_truncated' },
+    { type: 'match_reset', seq: 10 },
+  ]) {
+    stale.onmessage({ get data() { reads++; return JSON.stringify(message); } });
+  }
+  assert.equal(reads, 0);
+  assert.equal(state.ws, active);
+  assert.deepEqual(connection, before);
+  assert.equal(state.lastSeq, 1);
+  assert.equal(state.balls[0].commentary, 'Live');
+  assert.equal(state.score.runs, 1);
+  assert.equal(state.chatSeen.size, 0);
+  assert.equal(state.summary, null);
+  assert.equal(state.fullHistoryPending, false);
 });

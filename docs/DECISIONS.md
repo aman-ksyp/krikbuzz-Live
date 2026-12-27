@@ -55,3 +55,7 @@ Format: **D-### Title** — context → decision → consequences.
 - **Context**: Audit S1 — `src/config.js` fell back to `krikbuzz-dev-secret-change-me`, so a production deploy without `TOKEN_SECRET` would sign tokens with a public value and allow admin-token forgery.
 - **Decision**: Add `resolveTokenSecret` in `src/config.js`, used for `config.tokenSecret`. When `NODE_ENV=production` (trimmed, case-insensitive) the secret is used only if it is explicitly set, not equal to the dev default and at least 32 characters; otherwise `src/config.js` throws at load time, so `npm start` / `createServer()` fail fast. Development keeps the existing fallback and accepts any configured value. `tokenSecret` is trimmed in production only.
 - **Consequences**: No silent fallback in production; no new dependency; token format, `src/auth.js`, auth flow and existing local users/sessions are unchanged. Rotating `TOKEN_SECRET` invalidates outstanding tokens (stateless HMAC tokens, see D-003). Audit S2 (auth rate limiting) is still open.
+
+## D-012 Lossless ball recovery
+- **Decision**: Page persisted balls by sequence, not offset. Treat the WS replay limit as a batch size and stream unlimited HTTP history unless a numeric limit is requested. Keep existing JSON and ball event shapes.
+- **Consequences**: Capture a finite upper sequence before yielding. Bound queued broadcasts during replay; disconnect overloaded sockets for cursor-based retry. A reset supersedes deleted history. No schema changes.

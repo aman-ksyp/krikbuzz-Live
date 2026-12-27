@@ -32,8 +32,9 @@
       </div>
       <div id="score-loading" class="state loading" role="status">Loading score…</div>
       <div id="score-error" class="state error" hidden role="alert"></div>
+      <button id="score-retry" aria-label="Retry score" class="btn ghost retry" type="button" hidden>Retry</button>
       <div id="score-body" hidden>
-        <div class="score-main">
+        <div class="score-main" role="status" aria-live="polite" aria-atomic="true">
           <span id="score-runs" class="score-runs">0/0</span>
           <span id="score-overs" class="score-overs">0.0 ov</span>
         </div>
@@ -60,8 +61,11 @@
         <h2 id="feed-heading">Ball by ball</h2>
         <span id="feed-count" class="muted small">0 balls</span>
       </div>
-      <div id="feed-empty" class="state empty">No balls yet. Waiting for the first delivery…</div>
-      <ol id="feed-list" class="feed-list" aria-live="polite" aria-relevant="additions"></ol>
+      <div id="feed-loading" class="state loading" role="status">Loading ball history&hellip;</div>
+      <div hidden id="feed-empty" class="state empty">No balls yet. Waiting for the first delivery…</div>
+      <div id="feed-error" class="state error" hidden role="alert"></div>
+      <button id="feed-retry" aria-label="Retry ball history" class="btn ghost retry" type="button" hidden>Retry</button>
+      <ol id="feed-list" class="feed-list"></ol>
     </section>
 
     <!-- Predictions -->
@@ -72,11 +76,12 @@
       </div>
       <p id="pred-status" class="muted small">How many runs will the next over produce?</p>
       <div class="pred-buttons" role="group" aria-label="Prediction buckets">
-        <button class="bucket" data-bucket="0-5" type="button"><strong>0-5</strong><span>10 pts</span></button>
-        <button class="bucket" data-bucket="6-10" type="button"><strong>6-10</strong><span>10 pts</span></button>
-        <button class="bucket" data-bucket="11+" type="button"><strong>11+</strong><span>10 pts</span></button>
+        <button class="bucket" data-bucket="0-5" type="button" aria-pressed="false"><strong>0-5</strong><span>10 pts</span></button>
+        <button class="bucket" data-bucket="6-10" type="button" aria-pressed="false"><strong>6-10</strong><span>10 pts</span></button>
+        <button class="bucket" data-bucket="11+" type="button" aria-pressed="false"><strong>11+</strong><span>10 pts</span></button>
       </div>
       <p id="pred-msg" class="small" role="status" aria-live="polite"></p>
+      <button id="pred-retry" aria-label="Retry predictions" class="btn ghost retry" type="button" hidden>Retry</button>
     </section>
 
     <!-- Leaderboard -->
@@ -84,7 +89,10 @@
       <div class="card-head">
         <h2 id="lb-heading">Leaderboard</h2>
       </div>
-      <div id="lb-empty" class="state empty">No predictions scored yet.</div>
+      <div id="lb-loading" class="state loading" role="status">Loading leaderboard&hellip;</div>
+      <div hidden id="lb-empty" class="state empty">No predictions scored yet.</div>
+      <div id="lb-error" class="state error" hidden role="alert"></div>
+      <button id="lb-retry" aria-label="Retry leaderboard" class="btn ghost retry" type="button" hidden>Retry</button>
       <ol id="lb-list" class="lb-list"></ol>
     </section>
 
@@ -94,7 +102,8 @@
         <h2 id="chat-heading">Fan chat</h2>
         <span id="chat-rate" class="muted small"></span>
       </div>
-      <div id="chat-empty" class="state empty">No messages yet. Say something!</div>
+      <div id="chat-loading" class="state loading" role="status">Loading chat&hellip;</div>
+      <div hidden id="chat-empty" class="state empty">No messages yet. Say something!</div>
       <ul id="chat-list" class="chat-list" aria-live="polite"></ul>
       <form id="chat-form" class="row" autocomplete="off">
         <label class="sr-only" for="chat-input">Chat message</label>
@@ -102,6 +111,7 @@
         <button class="btn" type="submit">Send</button>
       </form>
       <p id="chat-error" class="error-text small" role="alert"></p>
+      <button id="chat-retry" aria-label="Retry chat" class="btn ghost retry" type="button" hidden>Retry</button>
     </section>
 
     <!-- Ask the match -->

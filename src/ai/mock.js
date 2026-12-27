@@ -34,7 +34,7 @@ function commentary({ ball, score }) {
   } else if (ball.extraType === 'wide') {
     parts.push(`Wide from ${ball.bowler}, ${ball.extras} extra run${ball.extras === 1 ? '' : 's'}.`);
   } else if (ball.extraType === 'noball') {
-    parts.push(`No ball! ${ball.batsman} scores ${ball.runs + ball.extras} off ${ball.bowler}.`);
+    parts.push(`No ball! ${ball.batsman} scores ${ball.runs} off ${ball.bowler}, plus ${ball.extras} extra${ball.extras === 1 ? '' : 's'}.`);
   } else if (ball.runs === 6) {
     parts.push(`SIX! ${ball.batsman} launches ${ball.bowler} over the ropes.`);
   } else if (ball.runs === 4) {
@@ -44,7 +44,7 @@ function commentary({ ball, score }) {
   } else {
     parts.push(`${ball.batsman} nudges ${ball.bowler} for ${ball.runs}.`);
   }
-  parts.push(`Score ${score.runs}/${score.wickets} in ${score.overText} overs, run rate ${score.runRate}.`);
+  parts.push(`Score ${score.runs}/${score.wickets} in ${score.overText ?? score.overs} overs, run rate ${score.runRate}.`);
   return parts.join(' ');
 }
 
@@ -58,29 +58,55 @@ function answerQuestion(question, facts) {
 
   const { score } = facts;
   const team = facts.battingTeam || facts.match.teamA;
-  const mentionsKnownPlayer = [...facts.batsmen, ...facts.bowlers].some((p) =>
-    q.includes(p.name.toLowerCase())
-  );
+  // Match the whole player request before broad team keywords such as "wickets".
+  const words = q.replace(/’/g, "'").replace(/[^\p{L}\p{N}']+/gu, ' ').trim();
+  const names = ` ${words.replace(/'s\b/g, '')} `;
+  const named = (p) => names.includes(` ${p.name.toLowerCase()} `);
+  const batter = facts.batsmen.find(named);
+  const bowler = facts.bowlers.find(named);
+  if (batter || bowler) {
+    const intent = words.replace((batter || bowler).name.toLowerCase(), '@')
+      .replace(/ (?:so far|today|(?:in |for )?(?:this|the) (?:match|innings|game))$/g, '')
+      .replace(/^(?:what is |what's |what are |show me |give me |tell me )/, '');
+    const performance = /^(?:@(?:'s)? (?:stats|statistics|performance|figures)|(?:stats|statistics|performance|figures) (?:for|of) @|how (?:is @ (?:doing|performing)|did @ (?:do|perform)|has @ (?:done|performed)))$/.test(intent);
+    if (batter && (performance || /^(?:@(?:'s)? (?:batting (?:stats|figures|performance)|score|runs|balls faced|fours|sixes|boundaries)|(?:score|runs|fours|sixes) (?:for|of|by) @|how (?:is @ batting|did @ bat|has @ batted|much (?:did|has) @ (?:score|scored))|how many (?:runs|balls|fours|sixes|boundaries) (?:did|has) @(?: (?:score|scored|make|made|get|got|hit|face|faced))?)$/.test(intent))) {
+      const b = batter;
+      return { answer: `${b.name} has ${b.runs} runs from ${b.balls} balls (${b.fours} fours, ${b.sixes} sixes).`, grounded: true };
+    }
+    if (bowler && (performance || /^(?:@(?:'s)? (?:bowling (?:stats|figures|performance)|wickets|runs conceded|balls bowled)|(?:wickets|bowling figures) (?:for|of|by) @|how (?:is @ bowling|did @ bowl|has @ bowled)|how many (?:wickets|runs|balls) (?:did|has) @ (?:take|taken|get|got|concede|conceded|bowl|bowled))$/.test(intent))) {
+      const b = bowler;
+      return { answer: `${b.name} has ${b.wickets} wicket${b.wickets === 1 ? '' : 's'} and conceded ${b.runs} runs in ${b.balls} legal balls.`, grounded: true };
+    }
+    return { answer: refusal(), grounded: false };
+  }
 
-  if (/\b(what is|what's|the|current|live|team|match)\s+(the\s+)?(score|scoreboard)\b/.test(q) && !mentionsKnownPlayer) {
+  // Parse a complete request, not a keyword in a different claim or time period.
+  const intent = words.replace(/^(?:what is|what's|show me|tell me) /, '')
+    .replace(/^the /, '')
+    .replace(/ (?:so far|(?:in |for )?(?:this|the) (?:match|innings|game))$/, '');
+  if (/^(?:who is|who's|which team is) batting(?: now)?$/.test(intent)) {
+    return { answer: `${team} are batting.`, grounded: true };
+  }
+  if (/^(?:(?:current|live|team|match) )?(?:score|scoreboard|scorecard)$/.test(intent) ||
+      [team, `${team}'s`].some((name) => intent === `${name.toLowerCase()} score`)) {
     return {
       answer: `${team} are ${score.runs}/${score.wickets} after ${score.overs} overs, run rate ${score.runRate}.`,
       grounded: true,
     };
   }
 
-  if (/\b(run rate|rr|required rate)\b/.test(q)) {
+  if (/^(?:current )?(?:run rate|rr)$/.test(intent)) {
     return { answer: `The run rate is ${score.runRate}.`, grounded: true };
   }
 
-  if (/\b(wicket|wickets|out|dismiss)\b/.test(q) && !/\bbowler\b/.test(q)) {
+  if (/^(?:wickets(?: lost| down)?|how many wickets(?: (?:have fallen|have been lost|lost|down|are down))?)$/.test(intent)) {
     return {
       answer: `${team} have lost ${score.wickets} wicket${score.wickets === 1 ? '' : 's'} in ${score.overs} overs.`,
       grounded: true,
     };
   }
 
-  if (/\b(top scorer|highest scorer|most runs|best batsman|top batsman)\b/.test(q)) {
+  if (/^(?:(?:who is|who's|who was) (?:the )?(?:current )?)?(?:top scorer|highest scorer|best batsman|top batsman|top batter|most runs)$|^who (?:has )?(?:scored|made) (?:the )?most runs$|^who has (?:the )?most runs$/.test(intent)) {
     const t = facts.topScorer;
     if (!t) return { answer: refusal(), grounded: false };
     return {
@@ -89,7 +115,7 @@ function answerQuestion(question, facts) {
     };
   }
 
-  if (/\b(top wicket|most wickets|best bowler|most wickets taker)\b/.test(q)) {
+  if (/^(?:(?:who is|who's|who was) (?:the )?)?(?:top wicket taker|leading wicket taker|best bowler|top bowler|most wickets)$|^who (?:has (?:taken |got )?|took )(?:the )?most wickets$/.test(intent)) {
     const t = facts.topWicketTaker;
     if (!t) return { answer: refusal(), grounded: false };
     return {
@@ -98,51 +124,34 @@ function answerQuestion(question, facts) {
     };
   }
 
-  if (/\b(four|fours)\b/.test(q) && /\bhow many\b/.test(q)) {
+  if (/^how many fours?(?: (?:have been )?hit)?$/.test(intent)) {
     return { answer: `${team} have hit ${score.fours} four${score.fours === 1 ? '' : 's'}.`, grounded: true };
   }
-  if (/\b(six|sixes)\b/.test(q) && /\bhow many\b/.test(q)) {
+  if (/^how many (?:six|sixes)(?: (?:have been )?hit)?$/.test(intent)) {
     return { answer: `${team} have hit ${score.sixes} six${score.sixes === 1 ? '' : 'es'}.`, grounded: true };
   }
-  if (/\b(last ball|previous ball|recent)\b/.test(q)) {
+  if (/^(?:what happened (?:on|off) (?:the )?)?(?:last|previous|most recent) ball$/.test(intent)) {
     const last = facts.recentBalls[facts.recentBalls.length - 1];
+    if (!last) return { answer: refusal(), grounded: false };
     return { answer: `Most recent ball: ${last.text}.`, grounded: true };
   }
-  if (/\b(this over|current over)\b/.test(q)) {
+  if (/^(?:(?:how many )?runs (?:in |from )?)?(?:this|current) over$/.test(intent)) {
     return {
       answer: `The current over (over ${facts.over + 1}) has ${facts.currentOverTotal} runs so far.`,
       grounded: true,
     };
   }
-  if (/\bhow many (balls|deliveries)\b/.test(q)) {
+  if (/^how many (?:balls|deliveries)(?: (?:have been )?bowled)?$/.test(intent)) {
     return { answer: `${facts.ballCount} balls have been bowled.`, grounded: true };
   }
 
   // Named over query: "how many runs in over 3"
-  const overMatch = q.match(/\bover\s*(\d+)\b/);
+  const overMatch = intent.match(/^(?:(?:how many )?runs (?:in|from) )?over\s*(\d+)$/);
   if (overMatch) {
     const n = parseInt(overMatch[1], 10);
-    const entry = facts.oversSummary.find((o) => o.over === n - 1);
+    const entry = facts.oversSummary.find((o) => o.innings === facts.innings && o.over === n - 1);
     if (!entry) return { answer: refusal(), grounded: false };
     return { answer: `Over ${n} produced ${entry.total} runs (bucket ${entry.bucket}).`, grounded: true };
-  }
-
-  // Player-specific question: check whether we know the player and what they did.
-  for (const b of facts.batsmen) {
-    if (q.includes(b.name.toLowerCase())) {
-      return {
-        answer: `${b.name} has ${b.runs} runs from ${b.balls} balls (${b.fours} fours, ${b.sixes} sixes).`,
-        grounded: true,
-      };
-    }
-  }
-  for (const b of facts.bowlers) {
-    if (q.includes(b.name.toLowerCase())) {
-      return {
-        answer: `${b.name} has ${b.wickets} wicket${b.wickets === 1 ? '' : 's'} and conceded ${b.runs} runs in ${b.balls} legal balls.`,
-        grounded: true,
-      };
-    }
   }
 
   return { answer: refusal(), grounded: false };

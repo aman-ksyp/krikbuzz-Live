@@ -1,6 +1,7 @@
 'use strict';
 
 const express = require('express');
+const { pipeline } = require('node:stream');
 const { isValidBucket, BUCKETS } = require('../scoring');
 const { createRateLimiter } = require('../rateLimit');
 
@@ -58,9 +59,21 @@ function createMatchRoutes({ store, auth, matchService, simulator, ai, hub, conf
     if (!match) return res.status(404).json({ error: 'Match not found' });
     const since = Number.isFinite(parseInt(req.query.since, 10)) ? parseInt(req.query.since, 10) : 0;
     const limitRaw = parseInt(req.query.limit, 10);
-    const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(limitRaw, 1), 5000) : 1000;
-    const balls = store.getBallsSince(match.id, since, limit);
-    res.json({ balls });
+    const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(limitRaw, 1), 5000) : Infinity;
+    const { boundary, through } = store.ballRange(match.id);
+    const pages = store.ballPages(match.id, Math.max(since, boundary), through, config.replayLimit, limit);
+    async function* history() {
+      yield '{"balls":[';
+      let separator = '';
+      for await (const page of pages) {
+        yield separator + JSON.stringify(page).slice(1, -1);
+        separator = ',';
+      }
+      yield ']}';
+    }
+    res.type('json');
+    // Pipeline observes backpressure and destroys incomplete responses on reset or disconnect.
+    pipeline(history(), res, () => {});
   });
 
   // GET /api/matches/:id/leaderboard

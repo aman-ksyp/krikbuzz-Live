@@ -28,7 +28,7 @@ Body `{ email, password }` → `200 { token, user }`. Errors: `401`, `429` rate 
 → `200 { match, scoreboard }`
 
 ### `GET /api/matches/:id/balls?since=<seq>&limit=<n>`
-Returns balls with `seq > since`, ascending. Default `since=0`, `limit=1000` (maximum 5000). The limit trims the newest end, so the first ball of a nonempty `since=0` response always marks the current cycle's start.
+Streams one JSON response containing all retained balls with `seq > since`, ascending through the request's initial high-water mark. Default `since=0`. Omit `limit` for full recovery; an explicit numeric limit still selects the earliest 1–5000 rows (clamped). A reset that deletes unread rows interrupts the response; retry from zero rather than accepting partial JSON.
 → `200 { balls: [...] }`
 Each ball: `{ seq, innings, over, ballInOver, batsman, bowler, runs, extras, extraType, wicket, wicketType, legal, commentary, createdAt }`. The score travels separately in WebSocket ball events.
 
@@ -68,8 +68,8 @@ Server → client messages (JSON, one per frame):
 
 - Replayed missed balls: `{ "type": "ball", "seq": 12, "ball": {...}, "score": {...} }` in order.
 - Live balls: same shape. `score` is the scoreboard for the ball's own innings. Initial commentary is deterministic; delivery does not wait for AI. Simulation HTTP responses still await final commentary.
-- Commentary enrichment: `{ "type": "commentary_update", "seq": 12, "commentary": "Rohit finds the boundary." }`. Optional, sent only when the stored text changes. Replace only the matching ball's commentary; never advance the replay cursor or change the score. Updates can complete out of order and are not replayed separately. On reconnect, refresh commentary for already received balls from `GET /api/matches/:id/balls?since=0&limit=5000` without overwriting newer live updates.
-- Connection: `{ type: "replay_truncated", from }` when needed before replay; `{ type: "connected", matchId, connections }` after replay.
+- Commentary enrichment: `{ "type": "commentary_update", "seq": 12, "commentary": "Rohit finds the boundary." }`. Optional, sent only when the stored text changes. Replace only the matching ball's commentary; never advance the replay cursor or change the score. Updates can complete out of order and are not replayed separately. On reconnect, refresh commentary for already received balls from `GET /api/matches/:id/balls?since=0` without overwriting newer live updates.
+- Connection: `{ type: "connected", matchId, connections }` after all retained balls newer than a supplied nonnegative `since` through connection time. Omit `since` for live only. A cursor at or before a previous cycle's final sequence receives `match_reset` with that boundary before replay, including when the new cycle is empty.
 - Chat: `{ type: "chat", message }` carries the POST response's message to each open match socket, including the sender. Deduplicate by `message.id`. Chat is not replayed by `since`; the client merges the latest 50 messages at startup and socket open with concurrent live deliveries. No chat polling.
 - Over close: `{ type: "over_end", seq, innings, over, total, scored }`. `scored` is the count of predictions scored.
 - Innings: `{ type: "innings_end", seq, innings, score, nextInnings, target }`. Optional `{ type: "innings_summary", seq, innings, score, highlights, provider }` follows asynchronously with three highlights and provider `mock` or `openai-compatible`; not replayed.
@@ -80,7 +80,7 @@ Client → server: optional `{ "type": "ping" }` → `{ "type": "pong" }`.
 
 Guarantees:
 - Ball `seq` strictly increases per match. Commentary updates reference the original delivery.
-- Replay precedes `connected` and live delivery. `replay_truncated` signals that the client needs HTTP history to fill gaps. The client retries pending full recovery on each reconnect until a valid, nonempty merge yields continuous history, even if the next replay is not truncated.
+- Replay precedes `connected` and ordered live delivery. No `replay_truncated` is sent. A concurrent reset supersedes unread old balls; queued live events include the reset before new-cycle balls. If the pending broadcast buffer fills, reconnect from the last processed sequence.
 - On reconnect, discard cached balls older than the first `since=0` history ball, clear obsolete summaries and refresh predictions and leaderboard. Merge current-cycle deliveries by sequence, retaining live updates. Neither an empty response nor replay truncation alone proves a reset.
 
 ## Error format

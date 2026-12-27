@@ -111,6 +111,150 @@ test('balls: GET /api/matches/:id/balls?since=<seq> returns only balls after seq
   assert.equal(since.data.balls.length, seqs.length - 1);
 });
 
+function seedHistory(id, end, start = 1) {
+  srv.store.createMatch({ id, title: id, teamA: 'IND', teamB: 'AUS' });
+  srv.db.exec('BEGIN');
+  try {
+    for (let seq = start; seq <= end; seq++) {
+      srv.store.insertBall(id, {
+        seq, innings: seq <= 1050 ? 1 : 2, over: Math.floor((seq - 1) / 6), ballInOver: (seq - 1) % 6 + 1,
+        batsman: id, bowler: 'Bowler', runs: seq % 7, extras: seq % 11 === 0 ? 1 : 0,
+        legal: seq % 11 !== 0, wicket: seq % 301 === 0, commentary: `Delivery ${seq}`,
+      });
+    }
+    srv.db.exec('COMMIT');
+  } catch (err) {
+    srv.db.exec('ROLLBACK');
+    throw err;
+  }
+  srv.store.updateMatchProgress(id, { lastSeq: end, currentInnings: end <= 1050 ? 1 : 2, currentOver: 0, status: 'live' });
+}
+
+test('large gap: HTTP streams beyond 5000, snapshots concurrent writes and respects explicit limit', async (t) => {
+  const id = 'http-gap';
+  seedHistory(id, 5107);
+  const page = srv.store.getBallsSince.bind(srv.store);
+  const reads = [];
+  t.mock.method(srv.store, 'getBallsSince', (...args) => {
+    reads.push(args[2]);
+    if (reads.length === 1) setImmediate(() => seedHistory(id, 5108, 5108));
+    return page(...args);
+  });
+  const url = `/api/matches/${id}/balls?since=10`;
+  const history = await request(srv.baseUrl, 'GET', url);
+  assert.equal(history.headers.get('transfer-encoding'), 'chunked');
+  assert.deepEqual(history.data.balls.map((b) => b.seq), Array.from({ length: 5097 }, (_, i) => i + 11));
+  assert.ok(reads.length > 10 && reads.every((size) => size <= 500));
+  const limited = await request(srv.baseUrl, 'GET', `${url}&limit=2`);
+  assert.deepEqual(limited.data.balls, history.data.balls.slice(0, 2));
+  const tail = await request(srv.baseUrl, 'GET', `/api/matches/${id}/balls?since=5107`);
+  assert.deepEqual(tail.data.balls.map((b) => b.seq), [5108]);
+});
+
+test('large gap: HTTP reset interrupts incomplete history instead of mixing cycles', async (t) => {
+  const id = 'http-reset';
+  seedHistory(id, 1100);
+  const page = srv.store.getBallsSince.bind(srv.store);
+  t.mock.method(srv.store, 'getBallsSince', (...args) => {
+    setImmediate(() => {
+      srv.store.resetMatch(id);
+      seedHistory(id, 1101, 1101);
+    });
+    return page(...args);
+  }, { times: 1 });
+  const path = `/api/matches/${id}/balls?since=0`;
+  await assert.rejects(async () => (await fetch(srv.baseUrl + path)).json());
+  const retry = await request(srv.baseUrl, 'GET', path);
+  assert.deepEqual(retry.data.balls.map((b) => b.seq), [1101]);
+});
+
+test('large gap: WS scores each innings, isolates rooms and queues concurrent events after connected', async (t) => {
+  const id = 'ws-gap';
+  seedHistory(id, 1530);
+  const history = srv.store.getBalls(id);
+  const { deriveScoreboard } = require('../src/scoring');
+  const page = srv.store.getBallsSince.bind(srv.store);
+  const reads = [];
+  t.mock.method(srv.store, 'getBallsSince', (...args) => {
+    reads.push(args[2]);
+    if (reads.length === 1) setImmediate(() => {
+      seedHistory(id, 1531, 1531);
+      srv.hub.publish('demo', { type: 'chat', message: { text: 'other room' } });
+      srv.hub.publish(id, { type: 'ball', seq: 1531, ball: srv.store.getLastBall(id) });
+      srv.hub.publish(id, { type: 'commentary_update', seq: 1531, commentary: 'updated' });
+    });
+    return page(...args);
+  });
+  const ws = new WebSocket(`${srv.wsUrl}/ws?matchId=${id}&since=312`);
+  t.after(() => ws.close());
+  const { messages, waitFor } = collectWs(ws);
+  await waitFor((events) => events.at(-1)?.type === 'commentary_update');
+  assert.deepEqual(messages.slice(-3).map((m) => m.type), ['connected', 'ball', 'commentary_update']);
+  assert.equal(messages.at(-2).seq, 1531);
+  assert.deepEqual(messages.slice(0, -3).map((m) => m.seq), history.slice(312).map((b) => b.seq));
+  assert.ok(reads.length >= 3 && reads.every((size) => size <= 500));
+  for (const seq of [313, 813, 1050, 1051, 1530]) {
+    const event = messages[seq - 313];
+    assert.deepEqual(event.ball, history[seq - 1]);
+    assert.deepEqual(event.score, deriveScoreboard(history.slice(0, seq).filter((b) => b.innings === event.ball.innings)));
+  }
+});
+
+test('large gap: reset during WS replay supersedes deleted pages and survives reconnect', async (t) => {
+  const id = 'reset-gap';
+  seedHistory(id, 1200);
+  const page = srv.store.getBallsSince.bind(srv.store);
+  t.mock.method(srv.store, 'getBallsSince', (...args) => {
+    setImmediate(() => {
+      srv.matchService.resetMatch(id);
+      seedHistory(id, 1201, 1201);
+      srv.hub.publish(id, { type: 'ball', seq: 1201, ball: srv.store.getLastBall(id) });
+    });
+    return page(...args);
+  }, { times: 1 });
+  async function replay(since) {
+    const ws = new WebSocket(`${srv.wsUrl}/ws?matchId=${id}&since=${since}`);
+    t.after(() => ws.close());
+    const { messages, waitFor } = collectWs(ws);
+    await waitFor((events) => events.some((e) => e.type === 'connected') && events.some((e) => e.seq === 1201));
+    return messages;
+  }
+  const events = await replay(0);
+  assert.deepEqual(events.slice(-3).map((e) => e.type), ['connected', 'match_reset', 'ball']);
+  assert.equal(events.at(-2).seq, 1200);
+  const recovered = await replay(100);
+  assert.deepEqual(recovered.map((e) => e.type), ['match_reset', 'ball', 'connected']);
+  assert.equal(recovered[1].score.legalBalls, 1);
+});
+
+test('large gap: fresh hub and store recover persisted scores and empty reset boundary', async (t) => {
+  const id = 'restart-gap';
+  seedHistory(id, 1002);
+  const store = require('../src/store').createStore(srv.db);
+  const hub = require('../src/realtime').createHub({ store });
+  const server = require('node:http').createServer();
+  hub.attach(server);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    hub.close();
+    await new Promise((resolve) => server.close(resolve));
+  });
+  async function replay(since) {
+    const ws = new WebSocket(`ws://127.0.0.1:${server.address().port}/ws?matchId=${id}&since=${since}`);
+    const { messages, waitFor } = collectWs(ws);
+    await waitFor((events) => events.at(-1)?.type === 'connected');
+    ws.close();
+    return messages;
+  }
+  const events = await replay(1);
+  assert.equal(events.length, 1002);
+  assert.deepEqual(events.at(-2).score, require('../src/scoring').deriveScoreboard(store.getBalls(id)));
+  srv.store.resetMatch(id);
+  const empty = await replay(1002);
+  assert.deepEqual(empty[0], { type: 'match_reset', seq: 1002 });
+  assert.equal(empty[1].type, 'connected');
+});
+
 test('websocket: replay since, then live ball within 1s, increasing seq', async () => {
   const current = await request(srv.baseUrl, 'GET', '/api/matches/demo/balls?since=0');
   const lastSeq = current.data.balls[current.data.balls.length - 1].seq;
@@ -567,6 +711,20 @@ test('chat: persists, blocks abuse (422), rate limits (429)', async (t) => {
   assert.equal(history.data.messages.length, 5);
   const published = broadcasts.mock.calls.map((call) => call.arguments[1]);
   assert.deepEqual(published.map((event) => event.message.id), history.data.messages.map((m) => m.id));
+});
+
+test('chat: a full five-message window reopens at exactly ten seconds', async (t) => {
+  srv.store.createMatch({ id: 'window', title: 'Window', teamA: 'IND', teamB: 'AUS' });
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const send = () => request(srv.baseUrl, 'POST', '/api/matches/window/chat', {
+    token: fan.token, body: { text: 'Good over' },
+  });
+  for (let i = 0; i < 5; i++) assert.equal((await send()).status, 201);
+  now += 9999;
+  assert.equal((await send()).status, 429);
+  now += 1;
+  assert.equal((await send()).status, 201);
 });
 
 test('ask: grounded answer from stored data, refuses unknown', async () => {

@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## Unreleased - Chunk 28
+- Added regression coverage for messages from replaced sockets. No runtime changes.
+
+## Unreleased - Chunks 22-27
+- Restrict Ask, commentary and summaries to relevant stored facts. Preserve local moderation blocks.
+- Stream HTTP history and replay ordered WebSocket batches before live broadcasts.
+- Page client recovery, bound retained feed data, expose panel retries and announce score updates.
+- Added large-gap, grounding, UI, rate-window and lifecycle checks. See [compliance](COMPLIANCE.md).
+
+## Unreleased — Chunk 25
+- Added focused SQLite close/reopen coverage for users, balls, chat and scored predictions, plus simulator cadence and reset/restart verification.
+
+## Unreleased — Chunk 21
+- Mock Q&A now checks player-stat intent before returning figures. Added five regression cases.
+
 ## Unreleased — Chunk 19
 - Preserve live chat and sender echoes during history refresh. Added fan-out, room isolation, persistence and rejection checks.
 - Updated runtime, realtime and optional-feature documentation; added the [AI usage log](AI_USAGE_LOG.md).

@@ -1,6 +1,6 @@
 'use strict';
 
-const { deriveScoreboard } = require('./scoring');
+const { setImmediate: yieldTurn } = require('node:timers/promises');
 
 const TEAMS = {
   IND: ['Rohit', 'Gill', 'Kohli', 'Surya', 'Pant', 'Hardik', 'Jadeja'],
@@ -56,7 +56,11 @@ function createStore(db) {
     ),
     updateBallCommentary: db.prepare('UPDATE balls SET commentary = ? WHERE match_id = ? AND seq = ?'),
     ballsByMatch: db.prepare('SELECT * FROM balls WHERE match_id = ? ORDER BY seq ASC'),
-    ballsSince: db.prepare('SELECT * FROM balls WHERE match_id = ? AND seq > ? ORDER BY seq ASC LIMIT ?'),
+    ballsSince: db.prepare('SELECT * FROM balls WHERE match_id = ? AND seq > ? AND seq <= ? ORDER BY seq ASC LIMIT ?'),
+    firstSeq: db.prepare('SELECT MIN(seq) AS seq FROM balls WHERE match_id = ?'),
+    scorePrefix: db.prepare(`SELECT SUM(runs + extras) AS runs, SUM(extras) AS extras,
+      SUM(wicket) AS wickets, SUM(legal) AS legalBalls, SUM(runs = 4) AS fours, SUM(runs = 6) AS sixes
+      FROM balls WHERE match_id = ? AND seq <= ? AND innings = ?`),
     lastBall: db.prepare('SELECT * FROM balls WHERE match_id = ? ORDER BY seq DESC LIMIT 1'),
     maxBallSeq: db.prepare('SELECT COALESCE(MAX(seq), 0) AS seq FROM balls WHERE match_id = ?'),
     insertPrediction: db.prepare(
@@ -161,8 +165,32 @@ function createStore(db) {
     getBalls(matchId) {
       return stmts.ballsByMatch.all(matchId).map(rowToBall);
     },
-    getBallsSince(matchId, since, limit = 1000) {
-      return stmts.ballsSince.all(matchId, since, limit).map(rowToBall);
+    getBallsSince(matchId, since, limit = 1000, through = Number.MAX_SAFE_INTEGER) {
+      return stmts.ballsSince.all(matchId, since, through, limit).map(rowToBall);
+    },
+    ballRange(matchId) {
+      const first = stmts.firstSeq.get(matchId).seq;
+      const through = first === null ? this.getMatch(matchId).last_seq : stmts.maxBallSeq.get(matchId).seq;
+      return { boundary: first === null ? through : first - 1, through };
+    },
+    scorePrefix(matchId, since) {
+      // Separate aggregates avoid a temporary GROUP BY table proportional to the history.
+      const scores = new Map();
+      for (const innings of [1, 2]) {
+        const score = stmts.scorePrefix.get(matchId, since, innings);
+        if (score.runs !== null) scores.set(innings, score);
+      }
+      return scores;
+    },
+    async *ballPages(matchId, cursor, through, batchSize, limit = Infinity) {
+      while (cursor < through && limit > 0) {
+        const page = this.getBallsSince(matchId, cursor, Math.min(batchSize, limit), through);
+        if (!page.length) throw new Error('Ball history reset during recovery');
+        cursor = page.at(-1).seq;
+        limit -= page.length;
+        yield page;
+        if (cursor < through && limit > 0) await yieldTurn();
+      }
     },
     getLastBall(matchId) {
       const row = stmts.lastBall.get(matchId);

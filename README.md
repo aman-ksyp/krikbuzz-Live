@@ -8,7 +8,7 @@ A mobile-first **real-time cricket match centre with AI**: live scoreboard, ball
 
 - **Auth & roles** — signup/login with bearer tokens; `fan` and `admin` roles enforced server-side (scrypt password hashing, HMAC-signed tokens).
 - **Live feed** — every ball is stored with a monotonic `seq`; scoreboard (runs, wickets, overs of legal balls only, run rate) is derived from the ball log.
-- **Real-time fan-out** — match-room WebSockets deliver live balls. Reconnect uses ordered replay from the last `seq` and HTTP history for truncated replay and missed commentary.
+- **Real-time fan-out** — match-room WebSockets deliver live balls. Reconnect uses ordered replay from the last `seq` and paged HTTP history for reconciliation and missed commentary.
 - **Predictions & leaderboard** — pick the runs bucket (`0-5`, `6-10`, `11+`) for the next over; one prediction per fan per over, locked at over start, scored `10 / 3 / 0`.
 - **Fan chat** — accepted messages are stored then broadcast by WebSocket to the match room. The client merges the latest 50 on reconnect and deduplicates sender echoes. Limit: 5 messages / 10 s per user per match; moderation rejection: HTTP `422`.
 - **AI** — immediate deterministic commentary with optional asynchronous enrichment, match Q&A and three-highlight innings summaries. See the [AI usage log](docs/AI_USAGE_LOG.md) for configuration, safeguards and verification limits.
@@ -62,10 +62,10 @@ Production checklist: set `NODE_ENV=production`, a strong `TOKEN_SECRET` (≥ 32
 
 ```bash
 npm test             # contract + integration tests (real HTTP + WebSocket)
-npm run test:unit    # pure unit tests (scoring, token, moderation)
+npm run test:unit    # unit, client VM, simulator and persistence tests
 ```
 
-See [docs/TESTING.md](docs/TESTING.md).
+See [testing](docs/TESTING.md) and the [local compliance report](docs/COMPLIANCE.md).
 
 ## Docs
 
