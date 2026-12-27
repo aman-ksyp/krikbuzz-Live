@@ -106,7 +106,8 @@ Node.js and Express serve the vanilla browser client and REST API. The `ws` hub 
 
 - [Assignment compliance](docs/COMPLIANCE.md) — requirement matrix, evidence and manual checks
 - [API reference](docs/API_REFERENCE.md) — HTTP and WebSocket contracts
-- [Architecture](docs/ARCHITECTURE.md) — event ordering, grounding and scaling trade-offs
+- [Architecture](ARCHITECTURE.md) — system diagram, data model and trade-offs
+- [Detailed architecture](docs/ARCHITECTURE.md) — event ordering, grounding and scaling limits
 - [Database](docs/DATABASE.md) — schema and retention
 - [Testing](docs/TESTING.md) — isolated suites and manual walkthrough
 - [AI usage log](docs/AI_USAGE_LOG.md) — prompts, fallback and provider evidence
