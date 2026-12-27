@@ -70,7 +70,14 @@ function persistAuth() {
 
 let authMode = 'login';
 function openAuth(mode = 'login') {
+  if (authMode !== mode) $('auth-form').reset();
   authMode = mode;
+  const login = mode === 'login';
+  $('demo-login').hidden = !login;
+  $('auth-identifier').textContent = login ? 'Email or fan code' : 'Email';
+  $('auth-email').type = login ? 'text' : 'email';
+  $('auth-email').autocomplete = login ? 'username' : 'email';
+  $('auth-password').autocomplete = login ? 'current-password' : 'new-password';
   $('auth-title').textContent = mode === 'login' ? 'Sign in' : 'Create account';
   $('field-name').hidden = mode === 'login';
   $('tab-login').classList.toggle('active', mode === 'login');
@@ -96,10 +103,19 @@ $('auth-cancel').addEventListener('click', () => $('auth-dialog').close());
 $('tab-login').addEventListener('click', () => openAuth('login'));
 $('tab-signup').addEventListener('click', () => openAuth('signup'));
 
+$('fill-demo').addEventListener('click', () => {
+  $('auth-email').value = $('demo-code').textContent;
+  $('auth-password').value = $('demo-password').textContent;
+  $('auth-error').textContent = '';
+  $('auth-form').querySelector('[type="submit"]').focus();
+});
+
 $('auth-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   $('auth-error').textContent = '';
-  const email = $('auth-email').value.trim();
+  const identifier = $('auth-email').value.trim();
+  const demo = authMode === 'login' && ['demo', 'test'].includes(identifier.toLowerCase());
+  const email = demo ? 'test@krikbuzz.invalid' : identifier;
   const password = $('auth-password').value;
   const name = $('auth-name').value.trim();
   try {
@@ -525,7 +541,7 @@ function updatePredictionUI() {
       b.classList.toggle('selected', selected);
       b.setAttribute('aria-pressed', String(selected));
     });
-    msg.textContent = mine.scored ? `Scored: ${mine.points} pts` : 'Locked in. Good luck!';
+    msg.textContent = mine.scored ? `Scored: ${mine.points} pts` : `Locked in. Leaderboard updates after over ${pred.over + 1}.`;
     return;
   }
   if (!pred.open) {

@@ -5,6 +5,12 @@ const { hashPassword } = require('./auth');
 const DEV_ADMIN_EMAIL = 'admin@krikbuzz.local';
 const DEV_ADMIN_PASSWORD = 'admin123';
 
+const DEMO_EMAIL = 'test@krikbuzz.invalid';
+
+function demoFan() {
+  return { email: DEMO_EMAIL, name: 'test', passwordHash: hashPassword('test123'), role: 'fan' };
+}
+
 function isProduction(env = process.env) {
   return String(env.NODE_ENV || '').toLowerCase() === 'production';
 }
@@ -81,4 +87,4 @@ async function seedCloudAdmin(store, credentials, createOnly = false) {
   return { action: 'created' };
 }
 
-module.exports = { DEV_ADMIN_EMAIL, DEV_ADMIN_PASSWORD, resolveAdminCredentials, seedAdmin, ensureAdminSeed, seedCloudAdmin };
+module.exports = { DEMO_EMAIL, demoFan, DEV_ADMIN_EMAIL, DEV_ADMIN_PASSWORD, resolveAdminCredentials, seedAdmin, ensureAdminSeed, seedCloudAdmin };

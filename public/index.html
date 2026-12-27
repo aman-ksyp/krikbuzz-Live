@@ -90,7 +90,7 @@
         <h2 id="lb-heading">Leaderboard</h2>
       </div>
       <div id="lb-loading" class="state loading" role="status">Loading leaderboard&hellip;</div>
-      <div hidden id="lb-empty" class="state empty">No predictions scored yet.</div>
+      <div hidden id="lb-empty" class="state empty">No scores yet. Sign in and predict the next over. Your rank appears when that over ends. Scores reset each match.</div>
       <div id="lb-error" class="state error" hidden role="alert"></div>
       <button id="lb-retry" aria-label="Retry leaderboard" class="btn ghost retry" type="button" hidden>Retry</button>
       <ol id="lb-list" class="lb-list"></ol>
@@ -142,14 +142,20 @@
       <button id="tab-login" class="tab active" role="tab" aria-selected="true" type="button">Log in</button>
       <button id="tab-signup" class="tab" role="tab" aria-selected="false" type="button">Sign up</button>
     </div>
+    <div id="demo-login" class="state">
+      <strong>Shared test account</strong><br />
+      Use: <strong id="demo-code">demo</strong> as fan code &middot; Password: <strong id="demo-password">test123</strong>
+      <p class="small">Predictions are shared. Sign up for your own rank.</p>
+      <button type="button" id="fill-demo" class="btn ghost">Fill demo credentials</button>
+    </div>
     <form id="auth-form" novalidate>
       <label class="field" id="field-name" hidden>
         <span>Name</span>
         <input id="auth-name" name="name" type="text" autocomplete="name" />
       </label>
       <label class="field">
-        <span>Email</span>
-        <input id="auth-email" name="email" type="email" autocomplete="email" required />
+        <span id="auth-identifier">Email or fan code</span>
+        <input id="auth-email" name="email" type="text" autocomplete="username" autocapitalize="none" required />
       </label>
       <label class="field">
         <span>Password</span>

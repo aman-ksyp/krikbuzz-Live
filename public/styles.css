@@ -198,6 +198,8 @@ button, input { font: inherit; color: inherit; }
   box-shadow: var(--shadow);
 }
 .dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+.dialog [hidden] { display: none; }
+#demo-login { margin-bottom: 12px; line-height: 1.5; }
 .tabs { display: flex; gap: 6px; margin: 12px 0; }
 .tab { flex: 1; padding: 8px; border-radius: 8px; background: transparent; border: 1px solid var(--border); cursor: pointer; }
 .tab.active { background: rgba(37, 208, 165, 0.14); border-color: var(--accent); color: var(--accent); font-weight: 600; }

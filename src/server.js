@@ -10,7 +10,7 @@ const { createAI } = require('./ai');
 const { createMatchService } = require('./services/matchService');
 const { createSimulator } = require('./services/simulator');
 const { createApp } = require('./app');
-const { ensureAdminSeed } = require('./seed');
+const { ensureAdminSeed, DEMO_EMAIL, demoFan } = require('./seed');
 
 function ensureDemoMatch(store) {
   if (!store.getMatch(config.simulatorMatchId)) {
@@ -28,6 +28,7 @@ function createServer({ dbPath = config.dbPath, startSimulator = config.simulato
   const store = createStore(db);
   ensureDemoMatch(store);
   ensureAdminSeed(store, serverConfig);
+  if (!store.getUserByEmail(DEMO_EMAIL)) store.createUser(demoFan());
   return assembleServer(db, store, serverConfig, startSimulator);
 }
 
@@ -40,6 +41,14 @@ async function createCloudServer(databaseUrl, serverConfig = config) {
     await ensureDemoMatch(store);
     if (serverConfig.adminAutoSeed && serverConfig.adminPassword) {
       await seedCloudAdmin(store, { email: serverConfig.adminEmail, password: serverConfig.adminPassword }, true);
+    }
+    if (!await store.getUserByEmail(DEMO_EMAIL)) {
+      try {
+        await store.createUser(demoFan());
+      } catch (err) {
+        // Another instance may have seeded the same fan during a rolling deploy.
+        if (err.code !== '23505' || !await store.getUserByEmail(DEMO_EMAIL)) throw err;
+      }
     }
     return assembleServer({ close: () => pool.end() }, store, serverConfig, serverConfig.simulatorEnabled);
   } catch (err) {

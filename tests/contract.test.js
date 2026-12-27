@@ -28,6 +28,18 @@ test('GET /api/health -> { status: "ok" }', async () => {
   assert.deepEqual(res.data, { status: 'ok' });
 });
 
+test('auth: shared demo login requires the password and grants only fan access', async () => {
+  const login = password => request(srv.baseUrl, 'POST', '/api/auth/login', {
+    body: { email: 'test@krikbuzz.invalid', password },
+  });
+  assert.equal((await login('wrong')).status, 401);
+  const { status, data } = await login('test123');
+  assert.equal(status, 200);
+  assert.equal(data.user.name, 'test');
+  assert.equal(data.user.role, 'fan');
+  assert.ok(data.token);
+});
+
 test('auth: signup returns token + user; login works; role cannot be escalated', async () => {
   const email = `escalate${Date.now()}@example.com`;
   const res = await request(srv.baseUrl, 'POST', '/api/auth/signup', {

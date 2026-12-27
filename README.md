@@ -36,7 +36,7 @@ Open [localhost:3000](http://localhost:3000) on the server machine. Use a narrow
 
 ### Demo Match
 
-`npm start` automatically drives `demo` every 2.5 seconds by default. Sign up as a fan to predict the next over or join chat. After a match, the simulator clears balls, predictions and leaderboard points for the next cycle. Delivery sequence numbers continue increasing.
+`npm start` automatically drives `demo` every 2.5 seconds by default. In **Sign in**, choose **Fill demo credentials** and **Continue**, or enter fan code `demo` and password `test123`. This public `test` fan is created on startup if absent. The browser maps the code to `test@krikbuzz.invalid` for normal email login. All testers share one pick per over and one rank. Sign up separately to compete. Rankings appear after the predicted over ends. After a match, the simulator clears balls, predictions and leaderboard points for the next cycle. Delivery sequence numbers continue increasing.
 
 ## Configuration
 
