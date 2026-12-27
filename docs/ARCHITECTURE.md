@@ -20,6 +20,13 @@
                                    AI service (mock | openai-compatible)
 ```
 
+## Design choices
+
+- The browser uses native WebSockets and a build-free client. The `ws` server keeps the wire format simple and controls replay order; the application handles rooms and reconnects.
+- Built-in SQLite keeps local setup self-contained and makes each delivery transactional. Synchronous writes limit throughput under contention.
+- Stateless signed tokens avoid a session store. There is no per-token revocation; rotating the signing secret invalidates all outstanding tokens.
+- The first delivery of the target over locks predictions, even on a wide or no-ball. Settlement waits for the over to close so all extras count, including in a shortened final over.
+
 ## Modules
 
 | Module | Path | Responsibility |

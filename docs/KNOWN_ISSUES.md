@@ -1,8 +1,9 @@
 # KNOWN_ISSUES
 
+**Production configuration:** Admin creation requires `ADMIN_PASSWORD`. Without it, the server starts but intentionally skips automatic admin creation. See [admin setup](../README.md#admin-account).
+
 | # | Issue | Impact | Mitigation / next step |
 |---|---|---|---|
-| 0 | Fixed in Chunk 3: admin was not available on a fresh DB; `npm run seed` (`scripts/seed.js`) creates or updates the admin, and `createServer()` auto-seeds a missing admin on first boot | Was: admin-only simulate returned 401 | `ADMIN_PASSWORD` required in production; dev default documented in README |
 | 1 | Single-process WS hub; no Redis fan-out | Cannot run multiple instances yet (G1 pending) | Add Redis adapter in `src/realtime.js` behind `REDIS_URL` |
 | 2 | SQLite single-writer | Write contention under heavy load | Move to Postgres adapter in `src/store.js` |
 | 3 | Only `demo` match exists by default | Cannot browse multiple live matches | Add match creation endpoint (admin); tests create their own matches via store |

@@ -1,8 +1,8 @@
 # Krikbuzz Live
 
-A mobile-first **real-time cricket match centre with AI**: live scoreboard, ball-by-ball feed, over predictions, live leaderboard, fan chat with AI moderation, and grounded AI commentary / "Ask the Match".
+## Overview
 
-> Built for the *Krikbuzz Live* full-stack developer build challenge.
+Krikbuzz Live is a mobile-first cricket match centre. Follow a simulated match ball by ball, predict the next over and ask questions about the current innings. The local demo runs without an external AI account.
 
 ## Features
 
@@ -12,71 +12,94 @@ A mobile-first **real-time cricket match centre with AI**: live scoreboard, ball
 - **Predictions & leaderboard** — pick the runs bucket (`0-5`, `6-10`, `11+`) for the next over; one prediction per fan per over, locked at over start, scored `10 / 3 / 0`.
 - **Fan chat** — accepted messages are stored then broadcast by WebSocket to the match room. The client merges the latest 50 on reconnect and deduplicates sender echoes. Limit: 5 messages / 10 s per user per match; moderation rejection: HTTP `422`.
 - **AI** — immediate deterministic commentary with optional asynchronous enrichment, match Q&A and three-highlight innings summaries. See the [AI usage log](docs/AI_USAGE_LOG.md) for configuration, safeguards and verification limits.
-- **Always-live demo** — a ball simulator drives match `demo` forever (a ball at least every 3 s), with a mock AI provider so it runs with zero API keys.
 
-## Requirements
+## Quick Start
 
-- **Node.js 22.13.0 or newer** (required for the built-in `node:sqlite` module).
+### Prerequisites
 
-## Quick start
+Use Node.js **22.13.0 or newer** with npm. SQLite is built into Node; no database service or frontend build is needed.
 
-```bash
-npm install
-npm start            # http://localhost:3000
-```
+### Installation and Startup
 
-Open http://localhost:3000 on a phone or narrow window. The `demo` match starts automatically.
-
-### Admin account
-
-On first boot the configured admin account is created if it does not exist yet (`ADMIN_EMAIL`, default `admin@krikbuzz.local`; `ADMIN_PASSWORD`, required in production). To change the role or rotate the password, run:
+From a clean checkout:
 
 ```bash
-npm run seed                                        # create or update the configured admin
-npm run seed -- admin@example.com new-password      # or pass credentials explicitly
+npm ci
+npm start
 ```
 
-`npm run seed` uses the existing scrypt hashing and promotes an existing account with the same email to `admin`. Local development without `ADMIN_PASSWORD` falls back to the documented default (`admin@krikbuzz.local` / `admin123`); production refuses to seed without `ADMIN_PASSWORD`. Set `ADMIN_AUTO_SEED=false` to disable first-boot creation.
+Open [localhost:3000](http://localhost:3000) on the server machine. Use a narrow window to check the mobile layout. On a separate phone, use the server's reachable address on a trusted network, not the phone's localhost.
 
-### Environment
+### Demo Match
 
-Copy `.env.example` to `.env` to override defaults. `.env` is loaded automatically by the npm scripts (`--env-file-if-exists=.env`, Node ≥22.13); if it is absent the app still starts with defaults. Key settings:
+`npm start` automatically drives `demo` every 2.5 seconds by default. Sign up as a fan to predict the next over or join chat. After a match, the simulator clears balls, predictions and leaderboard points for the next cycle. Delivery sequence numbers continue increasing.
+
+## Configuration
+
+For local overrides, copy [.env.example](.env.example) to `.env`. Only `start`, `dev`, `seed` and `simulate` load this file automatically; the test scripts do not. Keep credentials out of version control.
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `PORT` | `3000` | HTTP and WebSocket port |
+| `DB_PATH` | `data/krikbuzz.db` | SQLite file |
+| `SIMULATOR_INTERVAL_MS` | `2500` | Demo delivery interval in milliseconds (maximum 3000) |
+| `MATCH_MAX_OVERS` | `20` | Overs per innings |
+
+With `NODE_ENV=production`, startup requires an explicit `TOKEN_SECRET` of at least 32 characters that differs from the development default.
+
+### Admin Account
+
+First boot creates a missing admin but never updates an existing account. Set `ADMIN_AUTO_SEED=false` to disable creation.
+
+Local development defaults to `admin@krikbuzz.local` / `admin123`. **Never use these credentials on a public deployment.** Set `ADMIN_EMAIL` and a strong, unique `ADMIN_PASSWORD` before exposing the service.
+
+To rotate an existing admin account's password:
+
+1. Set `ADMIN_EMAIL` to the existing admin account's email.
+2. Set `ADMIN_PASSWORD` to a new, strong, unique password.
+3. Run `npm run seed` to update that account's password.
+
+This updates the existing account in place. You do not need to delete or recreate it.
+
+In production, a missing `ADMIN_PASSWORD` skips automatic admin creation and prevents explicit seeding, not server startup. `npm run seed` writes to the configured database and can promote an existing account or rotate its password. **`npm run simulate` is an alias for seeding**, not a command to start the simulator.
+
+### AI Provider
+
+The default `mock` provider uses local match records. For external enrichment, set `AI_PROVIDER=openai-compatible` and configure the server-side endpoint, key and model. Review [what is sent to the provider](docs/AI_USAGE_LOG.md) before enabling it.
 
 | Var | Default | Notes |
 |---|---|---|
-| `PORT` | `3000` | HTTP + WS port |
-| `TOKEN_SECRET` | dev default | HMAC secret for auth tokens. In `NODE_ENV=production` it must be set explicitly, at least 32 characters, and must not be the dev default (`krikbuzz-dev-secret-change-me`) — startup fails otherwise |
+| `AI_TIMEOUT_MS` | `6000` | Provider request timeout in milliseconds |
 | `AI_PROVIDER` | `mock` | `mock` (offline deterministic) or `openai-compatible` |
 | `AI_BASE_URL` / `AI_API_KEY` / `AI_MODEL` | OpenAI v1 / unset / `gpt-4o-mini` | Choose a compatible chat-completions endpoint and model. Groq GPT-OSS example: `https://api.groq.com/openai/v1`, model `openai/gpt-oss-120b`, and the optional settings below |
 | `AI_TOKEN_FIELD` | `max_tokens` | Token-limit field sent to the provider. Use `max_completion_tokens` for Groq GPT-OSS reasoning models |
 | `AI_MIN_TOKENS` | `0` | Minimum token budget floor applied to every AI feature (e.g. `256` for GPT-OSS) |
 | `AI_REASONING_EFFORT` | empty | Sent as `reasoning_effort` when non-empty (e.g. `low` for GPT-OSS) |
 | `AI_INCLUDE_REASONING` | unset | Sent as `include_reasoning` when true/false (e.g. `false` for GPT-OSS); omitted by default |
-| `SIMULATOR_INTERVAL_MS` | `2500` | Ball cadence for match `demo` (≤ 3000) |
-| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `admin@krikbuzz.local` / dev default | Admin seeded on first boot and by `npm run seed`; `ADMIN_PASSWORD` required in production |
-| `ADMIN_AUTO_SEED` | `true` | Create the admin on boot when missing (never updates existing accounts) |
 
-Production checklist: set `NODE_ENV=production`, a strong `TOKEN_SECRET` (≥ 32 chars, not the dev default) and `ADMIN_PASSWORD` — the server refuses to start in production without a valid `TOKEN_SECRET`.
+## Testing
 
-## Tests
+Run both suites separately. Allow about four minutes for the contract suite, which includes real rate-limit waits.
 
 ```bash
 npm test             # contract + integration tests (real HTTP + WebSocket)
 npm run test:unit    # unit, client VM, simulator and persistence tests
 ```
 
-See [testing](docs/TESTING.md) and the [local compliance report](docs/COMPLIANCE.md).
+## Architecture and Tech Stack
 
-## Docs
+Node.js and Express serve the vanilla browser client and REST API. The `ws` hub broadcasts match events and replays missed deliveries from SQLite. Server code lives in `src/`, the browser client in `public/`, the seed CLI in `scripts/` and automated checks in `tests/`.
 
-Start with [AGENTS.md](AGENTS.md), then [docs/PROJECT_CONTEXT.md](docs/PROJECT_CONTEXT.md) and [.agent/CURRENT_STATE.md](.agent/CURRENT_STATE.md).
+## Documentation
 
-## Project layout
+- [Assignment compliance](docs/COMPLIANCE.md) — requirement matrix, evidence and manual checks
+- [API reference](docs/API_REFERENCE.md) — HTTP and WebSocket contracts
+- [Architecture](docs/ARCHITECTURE.md) — event ordering, grounding and scaling trade-offs
+- [Database](docs/DATABASE.md) — schema and retention
+- [Testing](docs/TESTING.md) — isolated suites and manual walkthrough
+- [AI usage log](docs/AI_USAGE_LOG.md) — prompts, fallback and provider evidence
+- [Known issues](docs/KNOWN_ISSUES.md) — operational limits and mitigations
 
-```
-src/        server, realtime hub, services, routes, AI
-public/     mobile-first web client (vanilla, no build step)
-tests/      contract + unit tests
-docs/       architecture, API, DB, standards, decisions, tasks
-.agent/     session state, file index, module status
-```
+## Known Limitations
+
+The WebSocket hub runs in one process without Redis. Local tests do not establish deployed sub-second delivery or end-to-end live provider behavior. Innings summaries are live events and are not replayed after a disconnect.

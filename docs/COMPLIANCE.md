@@ -1,15 +1,14 @@
 # Krikbuzz Live — local compliance, 2026-12-27
 
-**Ready for final manual review**, not production certification. Branch `main`, local HEAD `20754d3`, with unstaged Chunks 21–28. PASS denotes local evidence; PARTIAL marks required evidence unavailable locally. No remote, deployment or provider access was used to establish these results.
+**Application baseline:** `main` at `ee71d54`. PASS denotes local evidence, not production certification. M3 (deployed latency) and M6 (live AI) remain PARTIAL.
 
 ## Verification ledger
 
-- `node --check` on each of the nine JavaScript files in the change list below: 9 passed.
-- `node --test --test-name-pattern='ignores stale WebSocket' tests\unit.test.js`: 1 passed. The existing guard rejected the replaced socket and accepted the current socket at the same sequence.
-- Earlier Chunk 27 run: `node --test --test-name-pattern='client:|ai:|mock AI|large gap:|chat: a full' tests\unit.test.js tests\contract.test.js`: 23 passed.
-- `npm run test:unit`: 80 passed, 0 failed, 0 skipped. `npm test`: 26 passed, 0 failed, 0 skipped (190.4 seconds). These are separate scripts. Both ran after the final source edits.
-- `git diff --check`: clean. No dependency, schema, secret or application database changes. Existing tests were retained; five Chunk 21 cases are assertions inside one test, not five extra test registrations.
-- Test references below identify exact starting lines in [U: unit](../tests/unit.test.js) and [C: contract](../tests/contract.test.js) at this working revision.
+- Latest reported local run: **81 unit tests passed** (`npm run test:unit`) and **26 contract tests passed** (`npm test`). The documentation review did not rerun either suite. See [testing instructions](TESTING.md).
+- Earlier working tree based on `20754d3`: 80 unit and 26 contract passes, plus nine syntax checks. These are historical results, not additional tests to count.
+- References below identify starting lines in [U: unit](../tests/unit.test.js) and [C: contract](../tests/contract.test.js). U1995 covers stale messages from a replaced WebSocket.
+
+## Mandatory requirements
 
 | Requirement | Status | Implementation | Evidence and remaining action |
 |---|---|---|---|
@@ -49,11 +48,10 @@ Playwright used a loopback in-memory server with mock AI. At 320, 390 and 1280 C
 - At 100,000 fans, expect single-process socket memory, outbound bandwidth and event-loop fan-out pressure first; synchronous SQLite writes and simultaneous replays compound it. Measure queue depth and latency, distribute sockets behind a WebSocket-aware balancer, publish ordered match events through Redis, bound slow-client queues, use durable replay and scale database writes separately. Redis pub/sub alone is not durable replay. No 100k capacity claim.
 - **G1:** Redis multi-instance fan-out NOT IMPLEMENTED. **G2:** local PASS, U919,935,1037,1084,1143 and C909 verify three scoped highlights and stale-result suppression; summaries are live only. **Bonus:** no credit claimed for push, offline PWA or voice.
 
-## Exact change list
+## Manual review checklist
 
-- `src/ai/mock.js` (includes existing Chunk 21), `src/ai/facts.js`, `src/ai/openai.js`: full intent and innings matching, delivery facts, provider restrictions and local moderation veto.
-- `src/store.js`, `src/realtime.js`, `src/routes/matches.js`: sequence pages, prefix scores, ordered replay, buffering and streamed HTTP history.
-- `public/app.js`, `public/index.html`, `public/styles.css`: bounded recovery, feedback, retry, focus and mobile layout.
-- `tests/unit.test.js`, `tests/contract.test.js`: new regression and integration coverage.
-- `README.md`, `docs/TESTING.md`, `docs/API_REFERENCE.md`, `docs/ARCHITECTURE.md`, `docs/AI_USAGE_LOG.md`, `docs/DECISIONS.md`, `docs/KNOWN_ISSUES.md`, `docs/PROJECT_CONTEXT.md`, `docs/COMPLIANCE.md`: usage, contracts, limits and evidence.
-- `docs/TASKS.md`, `docs/CHANGELOG.md`, `.agent/CURRENT_STATE.md`, `.agent/FILE_INDEX.md`, `.agent/LAST_SESSION.md`, `.agent/NEXT_STEPS.md`: tracking and handoff. Existing untracked audits and review files excluded.
+- [ ] Follow the [quick start](../README.md#quick-start), sign up, predict an over and confirm the leaderboard after settlement.
+- [ ] Disconnect during play, reconnect within the same cycle and check sequence order and duplicates against the [replay design](ARCHITECTURE.md#reconnect-replay).
+- [ ] Check keyboard navigation, screen-reader output and layout on a physical handset.
+- [ ] For M3, measure sustained fan-out latency on a deployed instance against the one-second target.
+- [ ] For M6 and G2, verify commentary, questions, moderation and summaries with an approved live provider. Distinguish actual provider responses from deterministic fallback.

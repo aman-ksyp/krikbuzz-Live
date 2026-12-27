@@ -2,10 +2,9 @@
 
 ## Commands
 ```bash
-npm install          # one-time
+npm ci               # clean checkout
 npm test             # contract only (real HTTP + WS; allow ~4 minutes)
 npm run test:unit    # unit, client VM and SQLite reopen tests
-npm run seed         # create or update the admin account + demo match
 ```
 
 Run **both** suites. They use isolated test databases, not the application DB. The three rate-window tests each wait 61 seconds. Do not run seed as part of verification: it writes to the configured database. See [verification evidence](COMPLIANCE.md).
