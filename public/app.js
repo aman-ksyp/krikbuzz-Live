@@ -8,6 +8,7 @@ const state = {
   score: null,
   ws: null,
   reconnectDelay: 500,
+  fullHistoryPending: false,
   pred: null,
   chatCount: 0,
   chatSeen: new Set(),
@@ -268,6 +269,15 @@ function connectWs() {
   setConn('', 'Connecting…');
   const ws = new WebSocket(url);
   state.ws = ws;
+  let updatesDuringRefresh;
+  function refresh(full) {
+    if (full) state.fullHistoryPending = true;
+    const updates = new Map();
+    updatesDuringRefresh = updates;
+    refreshHistory(ws, full, updates).finally(() => {
+      if (updatesDuringRefresh === updates) updatesDuringRefresh = null;
+    });
+  }
 
   ws.onopen = () => {
     state.reconnectDelay = 500;
@@ -275,6 +285,7 @@ function connectWs() {
     loadChat();
   };
   ws.onmessage = (ev) => {
+    if (state.ws !== ws) return;
     let msg;
     try {
       msg = JSON.parse(ev.data);
@@ -283,22 +294,31 @@ function connectWs() {
     }
     if (msg.type === 'ball') {
       addBall(msg.ball, msg.score);
+    } else if (msg.type === 'commentary_update') {
+      if (typeof msg.commentary !== 'string' || !msg.commentary.trim()) return;
+      updatesDuringRefresh?.set(msg.seq, msg.commentary);
+      const ball = state.balls.find((b) => b.seq === msg.seq);
+      if (ball) {
+        ball.commentary = msg.commentary;
+        renderFeed();
+      }
     } else if (msg.type === 'connected') {
       setConn('online', `Live · ${msg.connections} watching`);
+      if (state.fullHistoryPending || state.balls.length) refresh(state.fullHistoryPending);
     } else if (msg.type === 'replay_truncated') {
-      // We missed more than the replay window: fetch full history once.
-      resyncAll();
+      state.fullHistoryPending = true;
     } else if (msg.type === 'match_reset') {
       // A fresh innings cycle started: drop stale local balls and resume from the reset seq.
       state.balls = [];
       state.seen.clear();
       state.lastSeq = typeof msg.seq === 'number' ? msg.seq : 0;
-      state.score = null;
+      restoreScoreFromBalls();
+      renderScore();
       state.summary = null;
       renderSummary();
       renderFeed();
-      resyncAll();
-      loadPredictionState();
+      refresh(true);
+      refreshCyclePanels();
     } else if (msg.type === 'innings_end') {
       // Next innings started; ignore the over-end half we already synced via ball replay.
       loadPredictionState();
@@ -313,6 +333,7 @@ function connectWs() {
     }
   };
   ws.onclose = () => {
+    if (state.ws !== ws) return;
     setConn('offline', 'Reconnecting…');
     state.ws = null;
     const delay = state.reconnectDelay;
@@ -326,29 +347,75 @@ function connectWs() {
   };
 }
 
-async function resyncAll() {
+async function refreshHistory(ws, full, updates) {
+  const balls = state.balls;
   try {
     const data = await api(`/api/matches/${state.matchId}/balls?since=0&limit=5000`);
-    state.balls = [];
-    state.seen.clear();
-    state.lastSeq = 0;
-    for (const b of data.balls) {
-      state.seen.add(b.seq);
-      state.balls.push(b);
-      if (b.seq > state.lastSeq) state.lastSeq = b.seq;
+    if (state.ws !== ws || state.balls !== balls) return;
+    // Ascending since=0 history is limited at the tail, unlike WebSocket replay.
+    const list = data?.balls;
+    if (!Array.isArray(list) || !list.length || list.some((b, i) =>
+      !Number.isSafeInteger(b?.seq) || b.seq <= 0 || (i && b.seq <= list[i - 1].seq))) return;
+    const cycleStart = list[0].seq;
+    const newerCycle = balls.some((b) => b.seq < cycleStart);
+    // Replay skips already seen sequences. Live text wins over an older HTTP snapshot.
+    const history = new Map(list.map((b) => [b.seq, b]));
+    if (full || newerCycle) {
+      for (const b of balls) {
+        if (b.seq >= cycleStart && !history.has(b.seq)) history.set(b.seq, b);
+      }
+      state.balls = [...history.values()].sort((a, b) => a.seq - b.seq);
+      state.seen = new Set(state.balls.map((b) => b.seq));
+      const latest = state.balls.at(-1).seq;
+      if (!state.score || latest > state.lastSeq || (newerCycle && state.lastSeq < cycleStart)) {
+        restoreScoreFromBalls();
+      }
+      state.lastSeq = Math.max(state.lastSeq, latest);
+      renderScore();
     }
-    restoreScoreFromBalls();
-    renderScore();
+    if (newerCycle) {
+      if (state.summary && (typeof state.summary.seq !== 'number' || state.summary.seq < cycleStart)) {
+        state.summary = null;
+        renderSummary();
+      }
+      refreshCyclePanels();
+    }
+    for (const b of state.balls) {
+      const text = updates.get(b.seq) || history.get(b.seq)?.commentary;
+      if (text) b.commentary = text;
+    }
     renderFeed();
+    // A capped history page can still leave a gap before the replayed tail.
+    if (full && state.balls.every((b, i) => b.seq === cycleStart + i)) {
+      state.fullHistoryPending = false;
+    }
   } catch {
-    /* handled by reconnect */
+    /* Required full merges remain pending until a later connection succeeds. */
   }
 }
 
+function refreshCyclePanels() {
+  state.pred = null;
+  $('pred-over').textContent = '';
+  $('pred-status').textContent = 'Refreshing predictions…';
+  $('pred-msg').textContent = '';
+  document.querySelectorAll('.bucket').forEach((button) => {
+    button.disabled = true;
+    button.classList.remove('selected');
+  });
+  $('lb-list').innerHTML = '';
+  $('lb-empty').hidden = false;
+  loadPredictionState();
+  loadLeaderboard();
+}
+
 /* ---------- Predictions ---------- */
+let predictionRequest = 0;
 async function loadPredictionState() {
+  const request = ++predictionRequest;
   try {
     const data = await api(`/api/matches/${state.matchId}/predictions/current`, { auth: !!state.token });
+    if (request !== predictionRequest) return;
     state.pred = data;
     updatePredictionUI();
   } catch {
@@ -423,9 +490,12 @@ document.querySelectorAll('.bucket').forEach((btn) => {
 });
 
 /* ---------- Leaderboard ---------- */
+let leaderboardRequest = 0;
 async function loadLeaderboard() {
+  const request = ++leaderboardRequest;
   try {
     const data = await api(`/api/matches/${state.matchId}/leaderboard`);
+    if (request !== leaderboardRequest) return;
     const list = $('lb-list');
     const items = data.leaderboard || [];
     $('lb-empty').hidden = items.length > 0;

@@ -27,8 +27,7 @@ function createAI({ store }) {
       return mock.moderate(text);
     },
 
-    async commentary(matchId, ball, score) {
-      const facts = buildFacts(store, matchId);
+    async commentary(matchId, ball, score, facts = buildFacts(store, matchId, ball.innings)) {
       try {
         const text = await impl.commentary({ ball, score, facts });
         if (text && isGrounded(text, facts)) return text;

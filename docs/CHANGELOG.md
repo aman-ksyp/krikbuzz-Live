@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## Unreleased — Chunks 17–18B
+- Retry incomplete replay recovery across socket replacements, preserving live deliveries and commentary.
+- Publish scores before AI commentary; reconcile enriched commentary and missed resets on reconnect.
+- Serialize simulator delivery across restarts and manual requests without holding the guard during AI waits.
+
 ## [1.0.0] - 2026-12-23
 ### Added
 - Documentation system (`AGENTS.md`, `README.md`, `docs/*`, `.agent/*`).

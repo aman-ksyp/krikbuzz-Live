@@ -661,6 +661,56 @@ test('rate limit: ask allows 10 per 60s (anonymous keyed by IP) then 429, recove
   }
 });
 
+test('websocket: live ball precedes provider completion; REST and replay retain enriched commentary', async () => {
+  const config = require('../src/config');
+  const adapter = require('../src/ai/openai');
+  const previous = { provider: config.aiProvider, commentary: adapter.commentary };
+  const gate = Promise.withResolvers();
+  let s, ws, replay;
+  try {
+    config.aiProvider = 'openai-compatible';
+    adapter.commentary = () => gate.promise;
+    s = await startTestServer();
+    const user = await createAdminToken(s.store, s.auth);
+    ws = new WebSocket(`${s.wsUrl}/ws?matchId=demo&since=0`);
+    const live = collectWs(ws);
+    await live.waitFor((msgs) => msgs.some((m) => m.type === 'connected'));
+    let responded = false;
+    const response = request(s.baseUrl, 'POST', '/api/matches/demo/simulate', {
+      token: user.token, body: { count: 1 },
+    }).then((res) => { responded = true; return res; });
+    await live.waitFor((msgs) => msgs.some((m) => m.type === 'ball'));
+    const event = live.messages.find((m) => m.type === 'ball');
+    assert.deepEqual(Object.keys(event).sort(), ['ball', 'score', 'seq', 'type']);
+    assert.ok(event.ball.commentary);
+    assert.equal(s.store.getLastBall('demo').commentary, event.ball.commentary);
+    assert.equal(responded, false);
+
+    const commentary = 'A lively start to the innings.';
+    gate.resolve(commentary);
+    const res = await response;
+    assert.equal(res.status, 201);
+    assert.deepEqual(res.data, { ball: { ...event.ball, commentary }, score: event.score });
+    await live.waitFor((msgs) => msgs.some((m) => m.type === 'commentary_update'));
+    assert.deepEqual(live.messages.filter((m) => m.type === 'commentary_update'), [
+      { type: 'commentary_update', seq: event.seq, commentary },
+    ]);
+    replay = new WebSocket(`${s.wsUrl}/ws?matchId=demo&since=0`);
+    const history = collectWs(replay);
+    await history.waitFor((msgs) => msgs.some((m) => m.type === 'connected'));
+    assert.equal(history.messages.find((m) => m.type === 'ball').ball.commentary, commentary);
+    const saved = await request(s.baseUrl, 'GET', '/api/matches/demo/balls?since=0&limit=5000');
+    assert.equal(saved.data.balls[0].commentary, commentary);
+  } finally {
+    gate.resolve('');
+    config.aiProvider = previous.provider;
+    adapter.commentary = previous.commentary;
+    ws?.close();
+    replay?.close();
+    if (s) await s.close();
+  }
+});
+
 test('websocket: innings_summary is emitted additively after innings_end without changing existing events', async () => {
   const baseConfig = require('../src/config');
   const s = await startTestServer({ config: { ...baseConfig, matchMaxOvers: 1 } });

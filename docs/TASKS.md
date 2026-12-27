@@ -14,7 +14,9 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked
 - [x] AI service (mock + openai-compatible): commentary, moderation, grounded ask
 - [x] REST routes (contract)
 - [x] Web client (mobile-first)
-- [x] Tests (unit + contract) — 52 unit + 17 contract passing
+- [x] Tests (unit + contract) — 72 unit + 19 contract passing
+- [x] Chunk 18B: retry failed full history merges on ordinary reconnects.
+- [x] Chunks 17–18: immediate delivery, delayed commentary, reconnect cycle recovery and simulator restart guard (awaiting review).
 - [x] Smoke test live server + simulator
 - [x] P0 Fix #1: simulator innings lifecycle (10 wickets / over limit / chase target, auto-restart) — committed `3c4c627`
 - [x] P0 Fix #2: prediction window availability (upcoming-over target open during the over before it; canonical `predictionTarget` shared by route + `isOverOpen`; client refresh per ball) — committed `c76571b`

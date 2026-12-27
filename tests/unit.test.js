@@ -1165,6 +1165,358 @@ test('g2: resetMatch while a summary is awaiting AI suppresses the stale summary
   assert.equal(h.calls(), 2);
 });
 
+/* ---------- Realtime commentary ---------- */
+
+function commentaryHarness(commentary) {
+  const h = g2Harness({ aiOverrides: { commentary } });
+  h.store.createMatch({ id: 'demo', title: 'T', teamA: 'IND', teamB: 'AUS' });
+  return h;
+}
+
+test('commentary: scoring and lifecycle finish before AI, with original innings facts', async () => {
+  const gate = Promise.withResolvers();
+  const contexts = [];
+  const { store, matchService, events } = commentaryHarness((id, ball, score, facts) => {
+    contexts.push(facts);
+    return gate.promise;
+  });
+  const user = store.createUser({ email: 'pick@example.com', name: 'Fan', passwordHash: 'x', role: 'fan' });
+  store.createPrediction({ matchId: 'demo', userId: user.id, innings: 1, over: 0, bucket: '6-10' });
+  const pending = [];
+  for (let b = 1; b <= 6; b++) pending.push(matchService.appendBall('demo', ballInput(0, b, 1)));
+  assert.equal(store.getLeaderboard('demo')[0].points, 10);
+  assert.deepEqual(events.slice(-3).map((e) => e.type), ['over_end', 'ball', 'innings_end']);
+  pending.push(matchService.appendBall('demo', ballInput(0, 1, 2, { runs: 4 })));
+  pending.push(matchService.appendBall('demo', ballInput(0, 2, 2, { runs: 4 })));
+  assert.deepEqual(events.slice(-4).map((e) => e.type), ['over_end', 'ball', 'innings_end', 'match_end']);
+  assert.equal(contexts[0].ballCount, 1);
+  assert.equal(contexts[5].innings, 1);
+  assert.equal(contexts[5].score.runs, 6);
+  assert.equal(contexts[5].lastSeq, 6);
+  assert.equal(contexts[6].innings, 2);
+  assert.equal(contexts[6].score.runs, 4);
+  gate.resolve('Good running.');
+  await Promise.all(pending);
+});
+
+test('commentary: reverse completion updates only the original delivery, not published snapshots', async () => {
+  const gates = [Promise.withResolvers(), Promise.withResolvers()];
+  const { store, matchService, events } = commentaryHarness((id, ball) => gates[ball.seq - 1].promise);
+  const first = matchService.appendBall('demo', ballInput(0, 1, 1));
+  const second = matchService.appendBall('demo', ballInput(0, 2, 1));
+  const initial = structuredClone(events);
+  assert.deepEqual(initial.map((e) => e.seq), [1, 2]);
+  assert.equal(initial[0].ball.commentary, mockAi.commentary(initial[0]));
+  assert.equal(store.getBalls('demo')[0].commentary, initial[0].ball.commentary);
+  gates[1].resolve('Two on the board.');
+  await second;
+  gates[0].resolve('A single.');
+  assert.equal((await first).ball.commentary, 'A single.');
+  assert.deepEqual(events.slice(0, 2), initial);
+  assert.deepEqual(events.slice(2), [
+    { type: 'commentary_update', seq: 2, commentary: 'Two on the board.' },
+    { type: 'commentary_update', seq: 1, commentary: 'A single.' },
+  ]);
+  assert.deepEqual(store.getBalls('demo').map((b) => b.commentary), ['A single.', 'Two on the board.']);
+});
+
+test('commentary: automatic ticks advance while enrichment is pending', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const gate = Promise.withResolvers();
+  const { store, matchService, events } = commentaryHarness(() => gate.promise);
+  const simulator = createSimulator({ store, matchService, config: {
+    simulatorMatchId: 'demo', simulatorEnabled: true, simulatorIntervalMs: 2500,
+  } });
+  simulator.start();
+  try {
+    t.mock.timers.tick(2500);
+    await new Promise(setImmediate);
+    t.mock.timers.tick(2500);
+    assert.deepEqual(events.map((e) => e.seq), [1, 2]);
+    assert.equal(store.getLastBall('demo').seq, 2);
+  } finally {
+    simulator.stop();
+    gate.resolve('');
+  }
+});
+
+test('commentary: reset prevents stale writes and publications, including after a fresh ball', async (t) => {
+  const gate = Promise.withResolvers();
+  const { store, matchService, events } = commentaryHarness((id, ball) => ball.seq === 1 ? gate.promise : 'Fresh.');
+  const writes = t.mock.method(store, 'setBallCommentary');
+  const pending = matchService.appendBall('demo', ballInput(0, 1, 1));
+  matchService.resetMatch('demo');
+  await matchService.appendBall('demo', ballInput(0, 1, 1));
+  const before = writes.mock.callCount();
+  gate.resolve('Stale.');
+  await pending;
+  assert.equal(writes.mock.callCount(), before);
+  assert.deepEqual(events.filter((e) => e.type === 'commentary_update').map((e) => e.seq), [2]);
+  assert.equal(store.getLastBall('demo').commentary, 'Fresh.');
+});
+
+test('commentary: failed, blank, malformed, ungrounded or identical results retain the fallback', async (t) => {
+  const { store, matchService, events } = commentaryHarness((id, ball, score) => {
+    if (ball.seq === 1) throw new Error('offline');
+    return ['  ', {}, 'Scored 999 runs.', mockAi.commentary({ ball, score })][ball.seq - 2];
+  });
+  const writes = t.mock.method(store, 'setBallCommentary');
+  for (let b = 1; b <= 5; b++) {
+    const res = await matchService.appendBall('demo', ballInput(0, b, 1));
+    assert.equal(res.ball.commentary, mockAi.commentary(res));
+    assert.equal(store.getLastBall('demo').commentary, res.ball.commentary);
+  }
+  assert.equal(writes.mock.callCount(), 5);
+  assert.ok(events.every((e) => e.type === 'ball'));
+});
+
+test('simulator: restart skips a pending delivery and releases the guard after success and failure', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { store, matchService } = commentaryHarness(() => '');
+  const gate = Promise.withResolvers();
+  const append = matchService.appendBall;
+  let calls = 0;
+  t.mock.method(matchService, 'appendBall', async (...args) => {
+    const call = ++calls;
+    if (call === 2) throw new Error('tick failed');
+    const result = await append(...args);
+    if (call === 1) await gate.promise;
+    return result;
+  });
+  const errors = t.mock.method(console, 'error', () => {});
+  const simulator = createSimulator({ store, matchService, config: {
+    simulatorMatchId: 'demo', simulatorEnabled: true, simulatorIntervalMs: 1000,
+  } });
+  t.after(() => simulator.stop());
+  simulator.start();
+  t.mock.timers.tick(1000);
+  assert.equal(store.getLastBall('demo').seq, 1);
+  simulator.stop();
+  simulator.start();
+  t.mock.timers.tick(1000);
+  assert.equal(calls, 1);
+  gate.resolve();
+  await new Promise(setImmediate);
+  t.mock.timers.tick(1000);
+  await new Promise(setImmediate);
+  assert.equal(errors.mock.callCount(), 1);
+  t.mock.timers.tick(1000);
+  await new Promise(setImmediate);
+  assert.deepEqual(store.getBalls('demo').map((b) => b.seq), [1, 2]);
+});
+
+test('simulator: manual delivery queues behind automatic work but its AI wait does not block ticks', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const delivery = Promise.withResolvers();
+  const ai = Promise.withResolvers();
+  const { store, matchService } = commentaryHarness((id, ball) => ball.seq === 2 ? ai.promise : '');
+  const append = matchService.appendBall;
+  t.mock.method(matchService, 'appendBall', async (...args) => {
+    const result = await append(...args);
+    if (result.ball.seq === 1) await delivery.promise;
+    return result;
+  });
+  const simulator = createSimulator({ store, matchService, config: {
+    simulatorMatchId: 'demo', simulatorEnabled: true, simulatorIntervalMs: 1000,
+  } });
+  t.after(() => simulator.stop());
+  simulator.start();
+  t.mock.timers.tick(1000);
+  const manual = simulator.tick();
+  assert.equal(store.getLastBall('demo').seq, 1);
+  delivery.resolve();
+  await new Promise(setImmediate);
+  assert.equal(store.getLastBall('demo').seq, 2);
+  t.mock.timers.tick(1000);
+  assert.equal(store.getLastBall('demo').seq, 3);
+  ai.resolve('Good running.');
+  assert.equal((await manual)[0].ball.commentary, 'Good running.');
+});
+
+function clientHarness(fetch) {
+  const element = () => ({ addEventListener() {}, append() {}, appendChild() {}, classList: { add() {} } });
+  const context = {
+    window: {}, localStorage: { getItem: () => null }, location: { host: 'localhost' },
+    document: { getElementById: element, querySelectorAll: () => [], createElement: element, createDocumentFragment: element },
+    WebSocket: class { constructor(url) { this.url = url; } },
+    fetch,
+  };
+  const source = require('node:fs').readFileSync(require.resolve('../public/app.js'), 'utf8');
+  require('node:vm').runInNewContext(source, context);
+  return context;
+}
+
+test('client: failed truncated replay retries on ordinary reconnect and merges live updates', async () => {
+  const retry = Promise.withResolvers();
+  let requests = 0;
+  const context = clientHarness((url) => {
+    if (!url.includes('/balls?')) return new Promise(() => {});
+    if (++requests === 1) return Promise.reject(new Error('offline'));
+    return retry.promise;
+  });
+  const { state } = context.window.__krikbuzz;
+  const send = (msg) => state.ws.onmessage({ data: JSON.stringify(msg) });
+  const ball = (seq) => ({ seq, innings: 1, runs: 1, legal: true, commentary: 'Initial' });
+  context.addBall(ball(1), { runs: 1 });
+  context.connectWs();
+  send({ type: 'replay_truncated', from: 3 });
+  send({ type: 'ball', ball: ball(3), score: { runs: 3 } });
+  send({ type: 'connected' });
+  await new Promise(setImmediate);
+  assert.equal(state.fullHistoryPending, true);
+  assert.deepEqual([...state.seen], [1, 3]);
+
+  context.connectWs();
+  assert.match(state.ws.url, /since=3$/);
+  send({ type: 'connected' });
+  send({ type: 'commentary_update', seq: 2, commentary: 'Recovered' });
+  send({ type: 'ball', ball: ball(4), score: { runs: 4 } });
+  send({ type: 'commentary_update', seq: 4, commentary: 'Live' });
+  const score = state.score;
+  retry.resolve({ ok: true, json: async () => ({ balls: [ball(1), ball(2), ball(3)] }) });
+  await new Promise(setImmediate);
+  assert.equal(requests, 2);
+  assert.deepEqual(Array.from(state.balls, (b) => b.seq), [1, 2, 3, 4]);
+  assert.deepEqual([...state.seen], [1, 2, 3, 4]);
+  assert.equal(state.balls[1].commentary, 'Recovered');
+  assert.equal(state.balls[3].commentary, 'Live');
+  assert.equal(state.score, score);
+  assert.equal(state.lastSeq, 4);
+  assert.equal(state.fullHistoryPending, false);
+});
+
+test('client: empty, invalid, incomplete and superseded history cannot finish pending recovery', async () => {
+  const pending = [];
+  const context = clientHarness((url) => {
+    if (!url.includes('/balls?')) return new Promise(() => {});
+    const gate = Promise.withResolvers();
+    pending.push(gate);
+    return gate.promise;
+  });
+  const { state } = context.window.__krikbuzz;
+  const connect = (truncated = false) => {
+    context.connectWs();
+    if (truncated) state.ws.onmessage({ data: JSON.stringify({ type: 'replay_truncated', from: 3 }) });
+    state.ws.onmessage({ data: JSON.stringify({ type: 'connected' }) });
+    return pending.shift();
+  };
+  const reply = async (gate, balls) => {
+    gate.resolve({ ok: true, json: async () => ({ balls }) });
+    await new Promise(setImmediate);
+  };
+  context.addBall({ seq: 1 }, { runs: 1 });
+  context.addBall({ seq: 3 }, { runs: 3 });
+  state.summary = { seq: 1 };
+  const stale = connect(true);
+  const current = connect();
+  await reply(stale, [{ seq: 10 }]);
+  assert.equal(state.lastSeq, 3);
+  assert.equal(state.fullHistoryPending, true);
+  await reply(current, []);
+  assert.equal(state.fullHistoryPending, true);
+  await reply(connect(), [{ seq: 4 }, null]);
+  assert.equal(state.fullHistoryPending, true);
+  await reply(connect(), [{ seq: 1 }]);
+  assert.equal(state.fullHistoryPending, true);
+  assert.equal(state.summary.seq, 1);
+  await reply(connect(), [{ seq: 1 }, { seq: 2 }, { seq: 3 }]);
+  assert.equal(state.fullHistoryPending, false);
+  assert.deepEqual([...state.seen], [1, 2, 3]);
+});
+
+test('client: reconnect at 100 removes the old cycle and preserves replay, live balls and updates', async () => {
+  const history = Promise.withResolvers();
+  const stale = Promise.withResolvers();
+  const response = (data) => ({ ok: true, json: async () => data });
+  let predictions = 0, boards = 0;
+  const context = clientHarness((url) => {
+    if (url.endsWith('/balls?since=0&limit=5000')) return history.promise;
+    if (url.endsWith('/predictions/current')) return ++predictions === 1 ? stale.promise : response({ innings: 1, over: 1 });
+    if (url.endsWith('/leaderboard')) { boards++; return response({ leaderboard: [] }); }
+    return new Promise(() => {});
+  });
+  const { state } = context.window.__krikbuzz;
+  state.chatSeen.add(7);
+  context.addBall({ seq: 100, innings: 2, runs: 6 }, { runs: 88 });
+  state.summary = { seq: 99, innings: 1 };
+  context.connectWs();
+  assert.match(state.ws.url, /since=100$/);
+  const send = (msg) => state.ws.onmessage({ data: JSON.stringify(msg) });
+  const ball = (seq) => ({ seq, innings: 1, legal: true, runs: 1, commentary: 'Initial' });
+  send({ type: 'ball', ball: ball(121), score: { runs: 1 } });
+  send({ type: 'connected', connections: 1 });
+  send({ type: 'commentary_update', seq: 121, commentary: 'Improved' });
+  send({ type: 'ball', ball: ball(122), score: { runs: 2 } });
+  send({ type: 'commentary_update', seq: 122, commentary: 'Live' });
+  history.resolve(response({ balls: [ball(121)] }));
+  await new Promise(setImmediate);
+  stale.resolve(response({ innings: 2, over: 18 }));
+  await new Promise(setImmediate);
+  assert.deepEqual(Array.from(state.balls, (b) => [b.seq, b.commentary]), [[121, 'Improved'], [122, 'Live']]);
+  assert.deepEqual([...state.seen], [121, 122]);
+  assert.equal(state.summary, null);
+  assert.equal(state.lastSeq, 122);
+  assert.equal(state.score.runs, 2);
+  assert.equal(state.pred.innings, 1);
+  assert.equal(boards, 1);
+  assert.ok(state.chatSeen.has(7));
+});
+
+test('client: empty history and ordinary truncated replay do not reset the cycle', async () => {
+  for (const balls of [[], [{ seq: 1 }]]) {
+    const context = clientHarness((url) => url.includes('/balls?')
+      ? { ok: true, json: async () => ({ balls }) } : new Promise(() => {}));
+    const { state } = context.window.__krikbuzz;
+    context.addBall({ seq: 1 }, { runs: 1 });
+    context.addBall({ seq: 100 }, { runs: 90 });
+    state.summary = { seq: 60 };
+    context.connectWs();
+    for (const type of ['replay_truncated', 'connected']) state.ws.onmessage({ data: JSON.stringify({ type }) });
+    await new Promise(setImmediate);
+    assert.deepEqual(Array.from(state.balls, (b) => b.seq), [1, 100]);
+    assert.equal(state.summary.seq, 60);
+    assert.equal(state.score.runs, 90);
+  }
+});
+
+test('client: reconnect merges missed commentary without rolling back live text or scoreboard', async () => {
+  let history = Promise.withResolvers();
+  const context = clientHarness((url) => url.includes('/balls?') ? history.promise : new Promise(() => {}));
+  const { state } = context.window.__krikbuzz;
+  const score = { runs: 7 };
+  const pred = { over: 1 };
+  Object.assign(state, { score, pred, lastSeq: 2, balls: [
+    { seq: 1, commentary: 'Fallback' }, { seq: 2, commentary: 'Fallback' },
+  ] });
+  context.connectWs();
+  assert.match(state.ws.url, /since=2$/);
+  const send = (msg) => state.ws.onmessage({ data: JSON.stringify(msg) });
+  send({ type: 'connected', connections: 1 });
+  send({ type: 'commentary_update', seq: 1, commentary: 'Live' });
+  send({ type: 'commentary_update', seq: 9, commentary: 'Unknown' });
+  history.resolve({ ok: true, json: async () => ({ balls: [
+    { seq: 1, commentary: 'Fallback' }, { seq: 2, commentary: 'Missed' },
+  ] }) });
+  await new Promise(setImmediate);
+  assert.deepEqual(state.balls, [{ seq: 1, commentary: 'Live' }, { seq: 2, commentary: 'Missed' }]);
+  assert.equal(state.score, score);
+  assert.equal(state.pred, pred);
+  assert.equal(state.lastSeq, 2);
+
+  // A truncated replay can receive enrichment for a ball still missing locally.
+  history = Promise.withResolvers();
+  context.connectWs();
+  send({ type: 'replay_truncated', from: 4 });
+  send({ type: 'connected', connections: 1 });
+  send({ type: 'commentary_update', seq: 3, commentary: 'Recovered' });
+  history.resolve({ ok: true, json: async () => ({ balls: [
+    ...state.balls, { seq: 3, commentary: 'Fallback' }, { seq: 4, commentary: 'Latest' },
+  ] }) });
+  await new Promise(setImmediate);
+  assert.equal(state.balls[2].commentary, 'Recovered');
+  assert.equal(state.lastSeq, 4);
+});
+
 /* ---------- OpenAI-compatible request tuning (Groq GPT-OSS) ---------- */
 
 function stubAiFetch(content, capture = []) {

@@ -1,6 +1,8 @@
 'use strict';
 
 const { deriveScoreboard, overTotal, pointsForPrediction } = require('../scoring');
+const mock = require('../ai/mock');
+const { buildFacts, isGrounded } = require('../ai/facts');
 
 const MAX_WICKETS = 10;
 
@@ -119,7 +121,26 @@ function createMatchService({ store, hub, ai, config }) {
     }
   }
 
-  async function appendBall(matchId, input) {
+  async function enrichCommentary(matchId, ball, score) {
+    const version = resetVersions.get(matchId) || 0;
+    const { commentary: fallback, ...delivery } = ball;
+    try {
+      // Snapshot before yielding: match progress may already point at the next innings.
+      const facts = buildFacts(store, matchId, delivery.innings);
+      const result = await ai.commentary(matchId, delivery, score, facts);
+      const text = typeof result === 'string' ? result.trim() : '';
+      if (!text || text === fallback || !isGrounded(text, facts)) return fallback;
+      if ((resetVersions.get(matchId) || 0) !== version) return fallback;
+      store.setBallCommentary(matchId, ball.seq, text);
+      if ((resetVersions.get(matchId) || 0) !== version) return fallback;
+      hub.publish(matchId, { type: 'commentary_update', seq: ball.seq, commentary: text });
+      return text;
+    } catch {
+      return fallback;
+    }
+  }
+
+  async function appendBall(matchId, input, { waitForCommentary = true, onEnrichment } = {}) {
     const match = store.getMatch(matchId);
     if (!match) throw Object.assign(new Error('Match not found'), { status: 404 });
     if (match.status === 'completed') {
@@ -180,17 +201,8 @@ function createMatchService({ store, hub, ai, config }) {
     // Scoreboard for the innings this ball belongs to (before any transition).
     const score = scoreboard(matchId, ball.innings);
 
-    // Commentary: grounded on ball + score; async provider, deterministic fallback.
-    let commentary = '';
-    try {
-      commentary = await ai.commentary(matchId, ball, score);
-    } catch {
-      commentary = '';
-    }
-    if (commentary) {
-      ball.commentary = commentary;
-      store.setBallCommentary(matchId, seq, commentary);
-    }
+    ball.commentary = mock.commentary({ ball, score });
+    store.setBallCommentary(matchId, seq, ball.commentary);
 
     // Over closed? Score predictions for that over.
     let scored = 0;
@@ -201,7 +213,7 @@ function createMatchService({ store, hub, ai, config }) {
       scored = scoreOverPredictions(matchId, ball.innings, ball.over, seq);
     }
 
-    const event = { type: 'ball', seq, ball, score };
+    const event = { type: 'ball', seq, ball: { ...ball }, score };
     hub.publish(matchId, event);
 
     if (inningsEnded) {
@@ -224,6 +236,9 @@ function createMatchService({ store, hub, ai, config }) {
       });
     }
 
+    const enrichment = enrichCommentary(matchId, ball, score);
+    if (waitForCommentary) ball.commentary = await enrichment;
+    else onEnrichment?.(enrichment);
     return { ball, score, scored, inningsEnded, matchEnded };
   }
 

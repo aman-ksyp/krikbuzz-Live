@@ -9,7 +9,7 @@ function createSimulator({ matchService, store, config }) {
   const BOWLERS = ['Starc', 'Cummins', 'Hazlewood', 'Zampa', 'Maxwell', 'Green'];
   let timer = null;
   let running = false;
-  let index = 0;
+  let ticking = null;
 
   function pickBatsman(n) {
     return BATSMEN[n % BATSMEN.length];
@@ -46,31 +46,36 @@ function createSimulator({ matchService, store, config }) {
     return { runs: 6, extras: 0, extraType: null, wicket: false };
   }
 
-  async function tick(count = 1) {
+  async function tick(count = 1, { waitForCommentary = true } = {}) {
     const matchId = config.simulatorMatchId;
-    const match = store.getMatch(matchId);
-    if (!match) return [];
     const results = [];
     for (let i = 0; i < count; i++) {
-      let current = store.getMatch(matchId);
-      if (!current) break;
-      // Completed match: start a fresh demo cycle so the feed stays alive.
-      if (current.status === 'completed') current = matchService.resetMatch(matchId);
-      const slot = matchService.nextSlot(current);
-      if (!slot) {
-        current = matchService.resetMatch(matchId);
-        const retrySlot = matchService.nextSlot(current);
-        if (!retrySlot) break;
-        results.push(await bowlOne(matchId, current, retrySlot));
-        continue;
+      while (ticking) await ticking;
+      const guard = Promise.withResolvers();
+      ticking = guard.promise;
+      let enrichment, result;
+      try {
+        let current = store.getMatch(matchId);
+        if (!current) break;
+        if (current.status === 'completed') current = matchService.resetMatch(matchId);
+        const slot = matchService.nextSlot(current) || matchService.nextSlot(matchService.resetMatch(matchId));
+        if (!slot) break;
+        result = await bowlOne(matchId, slot, {
+          waitForCommentary: false,
+          onEnrichment: waitForCommentary ? (pending) => { enrichment = pending; } : undefined,
+        });
+      } finally {
+        ticking = null;
+        guard.resolve();
       }
-      results.push(await bowlOne(matchId, current, slot));
+      // REST waits for final text outside the delivery guard so AI cannot stall the timer.
+      if (enrichment) result.ball.commentary = await enrichment;
+      results.push(result);
     }
-    index += count;
     return results;
   }
 
-  async function bowlOne(matchId, match, slot) {
+  async function bowlOne(matchId, slot, options) {
     // Outcome generation is keyed off the persisted ball log (via nextSlot/appendBall),
     // not the cached matches.last_seq, so a stale counter cannot skew outcomes.
     const last = store.getLastBall(matchId);
@@ -82,15 +87,22 @@ function createSimulator({ matchService, store, config }) {
       bowler: pickBowler(over),
       ...outcome,
       ...slot,
-    });
+    }, options);
+  }
+
+  async function runAutomaticTick() {
+    if (!running || ticking) return;
+    try {
+      await tick(1, { waitForCommentary: false });
+    } catch (err) {
+      console.error('[simulator]', err.message);
+    }
   }
 
   function start() {
     if (running || !config.simulatorEnabled) return;
     running = true;
-    timer = setInterval(() => {
-      tick(1).catch((err) => console.error('[simulator]', err.message));
-    }, config.simulatorIntervalMs);
+    timer = setInterval(runAutomaticTick, config.simulatorIntervalMs);
     if (timer.unref) timer.unref();
   }
 

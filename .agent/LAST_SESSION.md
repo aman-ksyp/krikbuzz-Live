@@ -1,5 +1,18 @@
 # LAST_SESSION
 
+## 2026-12-27 — Chunk 18B (awaiting review)
+- `public/app.js` retains pending full recovery across sockets; `tests/unit.test.js` covers failed retries, stale responses, live updates and gap repair. Updated `docs/{API_REFERENCE,TASKS,CHANGELOG}.md` and `.agent/{CURRENT_STATE,NEXT_STEPS,LAST_SESSION}.md`.
+- Unit 72/72 and contract 19/19 passed. No blockers. Gaps beyond the 5000-ball HTTP page may remain pending.
+- Next: review the working diff and await approval.
+
+## 2026-12-27 — Chunk 18 (awaiting review)
+- Reconciled reset history and protected automatic/manual delivery across restarts. No schema or wire changes.
+- Changed `public/app.js`, `src/services/{matchService,simulator}.js`, `tests/unit.test.js`, `docs/{API_REFERENCE,TASKS,CHANGELOG}.md`, `.agent/{CURRENT_STATE,NEXT_STEPS,LAST_SESSION}.md`. Earlier Chunk 17 changes remain unstaged.
+- Unit 70/70, contract 19/19. No test failures or blockers. Empty history alone cannot establish a reset.
+- Next: review the patch; await approval before staging, committing or pushing.
+
+## Earlier session archive
+
 ## Session: Chunk 4 - production TOKEN_SECRET validation (uncommitted, awaiting review)
 **Date**: current session
 
