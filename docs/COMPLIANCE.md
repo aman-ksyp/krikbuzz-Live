@@ -13,6 +13,8 @@
 
 ## Verification ledger
 
+- After the hosted check, 23 targeted AI, summary and WebSocket tests passed locally, including new regressions for fresh facts across cached style choices and fallback/recovery after HTTP 429. This does not verify live provider availability.
+
 - Pre-deployment local run on Node 24.19.0: **108 passed** — 81 unit (`npm run test:unit`), 26 contract (`npm test`) and one isolated PostgreSQL integration test (`npm run test:postgres`). Production-mode health returned `ok` against temporary local PostgreSQL. See [testing instructions](TESTING.md).
 - Earlier working tree based on `20754d3`: 80 unit and 26 contract passes, plus nine syntax checks. These are historical results, not additional tests to count.
 - References below identify starting lines in [U: unit](../tests/unit.test.js) and [C: contract](../tests/contract.test.js). U1995 covers stale messages from a replaced WebSocket.

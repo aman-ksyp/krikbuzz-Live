@@ -2027,3 +2027,57 @@ test('client: stale WebSocket events are ignored before reading data or updating
   assert.equal(state.summary, null);
   assert.equal(state.fullHistoryPending, false);
 });
+
+test('ai: reuse a commentary choice without reusing player or score data', async () => {
+  const config = require('../src/config');
+  const prev = saveAiConfig(config);
+  const original = config.aiProvider;
+  try {
+    const { store, matchService } = makeHarness(2);
+    store.createMatch({ id: 'styles', title: 'T', teamA: 'IND', teamB: 'AUS' });
+    config.aiProvider = 'openai-compatible';
+    config.aiApiKey = 'test-key';
+    const ai = require('../src/ai').createAI({ store });
+    const calls = stubAiFetch('Rohit takes 1 off Starc');
+    async function line(n, runs, batsman) {
+      const { ball, score } = await matchService.appendBall('styles', ballInput(0, n, 1, { runs, batsman }));
+      return ai.commentary('styles', ball, score);
+    }
+    assert.equal(await line(1, 1, 'Rohit'), 'Rohit takes 1 off Starc');
+    assert.equal(await line(2, 2, 'Gill'), 'Gill takes 2 off Starc');
+    assert.equal(calls.length, 1);
+    assert.match(await line(3, 4, 'Gill'), /FOUR! Gill/);
+    assert.equal(calls.length, 2);
+  } finally {
+    config.aiProvider = original;
+    restoreAiConfig(config, prev);
+  }
+});
+
+test('ai: 429 pauses other features until Retry-After and recovers without retries', async t => {
+  const config = require('../src/config');
+  const adapter = require('../src/ai/openai');
+  const prev = saveAiConfig(config);
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  try {
+    config.aiApiKey = 'test-key';
+    let calls = 0;
+    global.fetch = async () => {
+      calls++;
+      return new Response(null, { status: 429, headers: { 'Retry-After': '120' } });
+    };
+    const delivery = { ball: ballInput(0, 1, 1, { runs: 1 }), score: { runs: 1, wickets: 0, overs: 0.1, runRate: 6 } };
+    assert.equal(await adapter.commentary(delivery), mockAi.commentary(delivery));
+    assert.equal(calls, 1);
+    const resumed = stubAiFetch(JSON.stringify({ allowed: true, reason: 'ok' }));
+    now += 119999;
+    assert.deepEqual(await adapter.moderate('Great shot!'), mockAi.moderate('Great shot!'));
+    assert.equal(resumed.length, 0);
+    now++;
+    assert.equal((await adapter.moderate('Great shot!')).reason, 'ok');
+    assert.equal(resumed.length, 1);
+  } finally {
+    restoreAiConfig(config, prev);
+  }
+});

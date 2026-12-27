@@ -4,12 +4,23 @@ const config = require('../config');
 const mock = require('./mock');
 const { describeBall } = require('./facts');
 
+let retryAt = 0;
+let backoffMs = 60000;
+
+function pauseProvider(header) {
+  const now = Date.now();
+  const delay = header && /^\d+(\.\d+)?$/.test(header) ? Number(header) * 1000 : Date.parse(header) - now;
+  retryAt = Math.max(retryAt, now + backoffMs, Number.isFinite(delay) ? now + delay : 0);
+  backoffMs = Math.min(backoffMs * 2, 3600000);
+}
+
 /**
  * OpenAI-compatible chat completions adapter.
  * Works with OpenAI, Gemini (OpenAI compat), Groq and OpenRouter.
  * Every call is grounded: the model only paraphrases the fact sheet.
  */
 async function chat(messages, { maxTokens = 80 } = {}) {
+  if (Date.now() < retryAt) throw new Error('AI provider cooling down');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), config.aiTimeoutMs);
   try {
@@ -31,7 +42,12 @@ async function chat(messages, { maxTokens = 80 } = {}) {
       body: JSON.stringify(body),
       signal: controller.signal,
     });
+    if (res.status === 429) pauseProvider(res.headers?.get('retry-after'));
     if (!res.ok) throw new Error(`AI HTTP ${res.status}`);
+    if (Date.now() >= retryAt) {
+      retryAt = 0;
+      backoffMs = 60000;
+    }
     const data = await res.json();
     return data.choices?.[0]?.message?.content?.trim() || '';
   } finally {
@@ -48,13 +64,23 @@ async function chooseLine(choices, request, maxTokens) {
   ], { maxTokens });
 }
 
-async function commentary({ ball, score }) {
+async function commentary({ ball, score, styles }) {
   const deterministic = mock.commentary({ ball, score });
   if (!config.aiApiKey) return deterministic;
+  const choices = [deterministic, describeBall(ball)];
+  const kind = ball.wicket ? 'wicket' : ['wide', 'noball'].includes(ball.extraType) ? ball.extraType
+    : [0, 4, 6].includes(ball.runs) ? ball.runs : 'runs';
+  const cached = styles?.get(kind);
+  // Only reuse a choice index. Both lines are rebuilt from this delivery.
+  if (cached && cached.until > Date.now()) return choices[cached.index];
+  if (Date.now() < retryAt) return deterministic;
+  styles?.set(kind, { index: 0, until: Date.now() + 300000 });
   try {
-    const choices = [deterministic, describeBall(ball)];
     const text = await chooseLine(choices, 'Pick concise live cricket commentary for this delivery.', 60);
-    return choices.includes(text) ? text : deterministic;
+    const index = choices.indexOf(text);
+    if (index < 0) return deterministic;
+    styles?.set(kind, { index, until: Date.now() + 3600000 });
+    return choices[index];
   } catch {
     return deterministic;
   }

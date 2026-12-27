@@ -15,6 +15,7 @@ function provider() {
  */
 function createAI({ store }) {
   const impl = provider();
+  const commentaryStyles = new Map();
 
   return {
     async moderate(text) {
@@ -29,7 +30,7 @@ function createAI({ store }) {
 
     async commentary(matchId, ball, score, facts = buildFacts(store, matchId, ball.innings)) {
       try {
-        const text = await impl.commentary({ ball, score, facts });
+        const text = await impl.commentary({ ball, score, facts, styles: commentaryStyles });
         if (text && isGrounded(text, facts)) return text;
       } catch {
         /* fall through */

@@ -8,6 +8,12 @@ This is an implementation and verification record, not a transcript of productio
 
 Missing credentials, timeouts, request failures and unusable output generally fall back to [deterministic logic](../src/ai/mock.js). A successful application response alone does not prove external provider use. External mode sends the relevant facts and/or submitted text to the configured service, including chat text before acceptance.
 
+## Quota handling
+
+Each ball gets fresh grounded commentary. For wickets, wides, no-balls, dots, fours, sixes and other runs, the server remembers only the provider's choice of concise vs. score-inclusive style for one hour per category. It never reuses player text, scores or match facts. While waiting or after unusable output, the category uses deterministic commentary for up to five minutes. This reduces calls; it does not guarantee quota availability.
+
+HTTP 429 pauses all external features in this process for at least one minute, doubling on consecutive limits up to one hour, or longer if Retry-After requires it. During a pause, local checks and grounded fallback remain active. The next eligible request after expiry can use the provider again; no queued retries. Restarting clears this in-memory state.
+
 ## Use cases and prompt strategy
 
 | Feature | Inputs and instruction | Application behavior |
@@ -25,4 +31,4 @@ Missing credentials, timeouts, request failures and unusable output generally fa
 
 - [Unit tests](../tests/unit.test.js): deterministic providers, stubbed HTTP responses and deferred provider promises cover request settings (including Groq GPT-OSS), fallback, refusal flags, numeric checks, innings scope and delayed completion.
 - [Contract tests](../tests/contract.test.js): local HTTP and WebSocket tests cover chat decisions and delivery, Ask responses, asynchronous summaries and delayed commentary. The delayed provider is a stub.
-- **Live evidence:** the owner previously reported a successful direct Groq GPT-OSS request. During the Render check, Ask grounded a score and refused a weather question, and friendly chat was accepted. The first-innings summary reported `mock`; the owner reported a Groq rate limit or exhausted quota. These results demonstrate app behavior, not successful external generation. The automatic simulator can request commentary once per delivery, independent of viewer count.
+- **Live evidence:** the owner previously reported a successful direct Groq GPT-OSS request. During the Render check, Ask grounded a score and refused a weather question, and friendly chat was accepted. The first-innings summary reported `mock`; the owner reported a Groq rate limit or exhausted quota. These results demonstrate app behavior, not successful external generation. These observations predate style caching and 429 backoff. The new behavior was tested with stubbed responses, not live provider quota.
