@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## Unreleased — Chunk 19
+- Preserve live chat and sender echoes during history refresh. Added fan-out, room isolation, persistence and rejection checks.
+- Updated runtime, realtime and optional-feature documentation; added the [AI usage log](AI_USAGE_LOG.md).
+
 ## Unreleased — Chunks 17–18B
 - Retry incomplete replay recovery across socket replacements, preserving live deliveries and commentary.
 - Publish scores before AI commentary; reconcile enriched commentary and missed resets on reconnect.

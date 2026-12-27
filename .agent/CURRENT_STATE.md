@@ -1,16 +1,16 @@
 # CURRENT_STATE
 
-**Phase**: v1.6.0 - Chunk 8 G2 AI innings-end summary committed (`49b98aa`). P0 Fix #1 (`3c4c627`), P0 Fix #2 (`c76571b`), admin seed (`2e103d7`), production `TOKEN_SECRET` (`2051ceb`), duplicate ball sequence hotfix (`80e05c3`) and auth & AI rate limiting (`c1198bc`) are all committed and pushed.
-**Working tree**: Chunks 17–18 verified, awaiting approval. Immediate ball events, asynchronous commentary, reset-aware reconnect and a shared simulator delivery guard.
+**Phase**: Submission review. Baseline `0924b2d` includes realtime delivery and reconnect recovery.
+**Working tree**: Chunk 19 verified locally. Chat history merges concurrent live messages and sender echoes. See [AI usage](../docs/AI_USAGE_LOG.md) for provider verification limits.
 **Last updated**: 2026-12-27
 
 ## Verification status
 | Check | Result |
 |---|---|
 | `npm install` | 70 packages, 0 vulnerabilities |
-| `npm run test:unit` | 72/72 pass (including Chunk 18B pending history retries) |
-| `npm test` (contract + WS) | 19/19 pass |
-| WS 50-client fan-out < 1 s | pass |
+| `npm run test:unit` | 73/73 pass |
+| `npm test` (contract + WS) | 20/20 pass |
+| WS 50-client fan-out < 1 s | Passed locally only; not a production capacity or latency guarantee. |
 | WS reconnect replay (`since`) | pass |
 | Live smoke (`node src/server.js`) | `/api/health` ok, simulator emitting on `demo`, static client 200 |
 

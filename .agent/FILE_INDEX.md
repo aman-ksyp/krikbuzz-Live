@@ -17,6 +17,7 @@ Use this to locate files without scanning the repo.
 | `docs/TECH_STACK.md` | stack |
 | `docs/DATABASE.md` | schema |
 | `docs/API_REFERENCE.md` | HTTP + WS contract |
+| `docs/AI_USAGE_LOG.md` | AI prompts, provider configuration, fallback and verification evidence |
 | `docs/CODING_STANDARDS.md` | conventions |
 | `docs/DECISIONS.md` | ADRs |
 | `docs/TASKS.md` | task board |

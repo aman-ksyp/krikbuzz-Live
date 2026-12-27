@@ -485,7 +485,42 @@ test('websocket: chat broadcast delivers persisted message to connected clients'
   assert.ok(history.data.messages.some((m) => m.id === posted.data.message.id));
 });
 
-test('chat: persists, blocks abuse (422), rate limits (429)', async () => {
+test('chat: persist before one broadcast per room socket; never publish failed writes', async (t) => {
+  const room = 'chat-fanout';
+  srv.store.createMatch({ id: room, title: 'Fan-out', teamA: 'IND', teamB: 'AUS' });
+  const clients = [room, room, 'demo'].map((id) => {
+    const ws = new WebSocket(`${srv.wsUrl}/ws?matchId=${id}`);
+    t.after(() => ws.close());
+    return { ws, log: collectWs(ws) };
+  });
+  for (const { log } of clients) {
+    assert.ok((await log.waitFor((msgs) => msgs.some((m) => m.type === 'connected'))).done);
+  }
+  const publish = srv.hub.publish;
+  const persisted = [];
+  t.mock.method(srv.hub, 'publish', (id, event) => {
+    if (event.type === 'chat') persisted.push(srv.store.getChat(id).map((m) => m.id));
+    publish(id, event);
+  });
+  const post = () => request(srv.baseUrl, 'POST', `/api/matches/${room}/chat`, {
+    token: fan.token, body: { text: 'Great fielding!' },
+  });
+  const accepted = await post();
+  assert.equal(accepted.status, 201);
+  t.mock.method(srv.store, 'addChat', () => { throw new Error('write failed'); });
+  assert.equal((await post()).status, 500);
+  assert.deepEqual(persisted, [[accepted.data.message.id]]);
+  // A pong follows all earlier frames on each socket, including the unrelated room.
+  for (const [i, { ws, log }] of clients.entries()) {
+    ws.send(JSON.stringify({ type: 'ping' }));
+    assert.ok((await log.waitFor((msgs) => msgs.some((m) => m.type === 'pong'))).done);
+    assert.deepEqual(log.messages.filter((m) => m.type === 'chat'),
+      i < 2 ? [{ type: 'chat', message: accepted.data.message }] : []);
+  }
+});
+
+test('chat: persists, blocks abuse (422), rate limits (429)', async (t) => {
+  const broadcasts = t.mock.method(srv.hub, 'publish');
   srv.store.createMatch({ id: 'chattest', title: 'Chat Test', teamA: 'IND', teamB: 'AUS' });
   const user = await signup(srv.baseUrl, 'Chatter');
 
@@ -530,6 +565,8 @@ test('chat: persists, blocks abuse (422), rate limits (429)', async () => {
   const history = await request(srv.baseUrl, 'GET', '/api/matches/chattest/chat');
   assert.equal(history.status, 200);
   assert.equal(history.data.messages.length, 5);
+  const published = broadcasts.mock.calls.map((call) => call.arguments[1]);
+  assert.deepEqual(published.map((event) => event.message.id), history.data.messages.map((m) => m.id));
 });
 
 test('ask: grounded answer from stored data, refuses unknown', async () => {

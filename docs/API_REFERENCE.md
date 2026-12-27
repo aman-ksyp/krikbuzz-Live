@@ -22,7 +22,7 @@ Body `{ email, password }` → `200 { token, user }`. Errors: `401`, `429` rate 
 ## Matches
 
 ### `GET /api/matches`
-→ `200 { matches: [ { id, title, teamA, teamB, status, scoreboard } ] }`
+→ `200 { matches: [ { id, title, teamA, teamB, status, currentInnings, currentOver, lastSeq, scoreboard } ] }`
 
 ### `GET /api/matches/:id`
 → `200 { match, scoreboard }`
@@ -42,15 +42,15 @@ Body `{ innings, over, bucket }`, bucket ∈ `0-5 | 6-10 | 11+`.
 Errors: `400` invalid, `409` already predicted, `423` locked (over already started/closed).
 
 ### `GET /api/matches/:id/leaderboard`
-→ `200 { leaderboard: [ { userId, name, points, correct } ] }` sorted by points desc.
+→ `200 { leaderboard: [ { userId, name, points, correct, total } ] }` sorted by points desc.
 
 ### `POST /api/matches/:id/chat` (auth)
 Body `{ text }`.
-→ `201 { message: { id, userId, userName, text, createdAt } }`
+→ `201 { message: { id, matchId, userId, userName, text, createdAt } }`. Only successfully persisted messages are broadcast to the match room.
 Errors: `400` empty/too long, `422` blocked by AI moderation, `429` rate limited (5 / 10 s per user per match).
 
 ### `GET /api/matches/:id/chat?limit=50`
-→ `200 { messages: [...] }` most recent, ascending.
+→ `200 { messages: [...] }` most recent, ascending by ID (default 50, maximum 200). History rows contain `id, userId, userName, text, createdAt`.
 
 ### `POST /api/matches/:id/ask` (auth optional)
 Body `{ question }` → `200 { answer, grounded: true|false }`.
@@ -69,7 +69,11 @@ Server → client messages (JSON, one per frame):
 - Replayed missed balls: `{ "type": "ball", "seq": 12, "ball": {...}, "score": {...} }` in order.
 - Live balls: same shape. `score` is the scoreboard for the ball's own innings. Initial commentary is deterministic; delivery does not wait for AI. Simulation HTTP responses still await final commentary.
 - Commentary enrichment: `{ "type": "commentary_update", "seq": 12, "commentary": "Rohit finds the boundary." }`. Optional, sent only when the stored text changes. Replace only the matching ball's commentary; never advance the replay cursor or change the score. Updates can complete out of order and are not replayed separately. On reconnect, refresh commentary for already received balls from `GET /api/matches/:id/balls?since=0&limit=5000` without overwriting newer live updates.
-- Other events: `{ "type": "chat", "message": {...} }`, `{ "type": "prediction_scored", ... }`, `{ "type": "over_end", "innings": n, "over": n, "total": n, "scored": n }`, `{ "type": "innings_end", "innings": 1|2, "score": {...}, "nextInnings": 2|null, "target": n|null }`, `{ "type": "innings_summary", "innings": 1|2, "seq": n, "score": {...}, "highlights": ["...","...","..."], "provider": "mock"|"openai-compatible" }` (additive; emitted asynchronously after `innings_end` when the completed innings has stored ball data — exactly 3 grounded highlights, skipped if facts are insufficient; not replayed), `{ "type": "match_end", "innings": 2, "score": {...} }`, `{ "type": "match_reset", "seq": n }` (demo cycle restarted; ball log cleared, `seq` continues), `{ "type": "replay_truncated", "from": n }`.
+- Connection: `{ type: "replay_truncated", from }` when needed before replay; `{ type: "connected", matchId, connections }` after replay.
+- Chat: `{ type: "chat", message }` carries the POST response's message to each open match socket, including the sender. Deduplicate by `message.id`. Chat is not replayed by `since`; the client merges the latest 50 messages at startup and socket open with concurrent live deliveries. No chat polling.
+- Over close: `{ type: "over_end", seq, innings, over, total, scored }`. `scored` is the count of predictions scored.
+- Innings: `{ type: "innings_end", seq, innings, score, nextInnings, target }`. Optional `{ type: "innings_summary", seq, innings, score, highlights, provider }` follows asynchronously with three highlights and provider `mock` or `openai-compatible`; not replayed.
+- Match: `{ type: "match_end", seq, innings, score }` and `{ type: "match_reset", seq }` (demo cycle restarted; sequence continues).
 - Error: `{ "type": "error", "message": "..." }`.
 
 Client → server: optional `{ "type": "ping" }` → `{ "type": "pong" }`.

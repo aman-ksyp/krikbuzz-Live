@@ -1346,6 +1346,30 @@ function clientHarness(fetch) {
   return context;
 }
 
+test('client: delayed chat history merges sender echoes and live messages once in ID order', async () => {
+  const history = Promise.withResolvers();
+  const context = clientHarness((url) => url.endsWith('/chat?limit=50') ? history.promise : new Promise(() => {}));
+  const { state } = context.window.__krikbuzz;
+  const rows = [];
+  const list = { set innerHTML(value) { rows.length = 0; }, appendChild: (li) => rows.push(li.body) };
+  context.document.getElementById = (id) => id === 'chat-list' ? list : {};
+  context.document.createElement = () => ({ append(user, text) { this.body = text.textContent; } });
+  context.connectWs();
+  state.ws.onopen();
+  const message = (id) => ({ id, userName: 'Fan', text: `Message ${id}` });
+  const receive = (id) => state.ws.onmessage({ data: JSON.stringify({ type: 'chat', message: message(id) }) });
+  receive(2);
+  context.appendChatItem(message(2));
+  context.appendChatItem(message(3));
+  receive(3);
+  assert.deepEqual(rows, ['Message 2', 'Message 3']);
+  history.resolve({ ok: true, json: async () => ({ messages: [message(1), message(2)] }) });
+  await new Promise(setImmediate);
+  receive(3);
+  assert.deepEqual(rows, ['Message 1', 'Message 2', 'Message 3']);
+  assert.deepEqual([...state.chatSeen], [1, 2, 3]);
+});
+
 test('client: failed truncated replay retries on ordinary reconnect and merges live updates', async () => {
   const retry = Promise.withResolvers();
   let requests = 0;

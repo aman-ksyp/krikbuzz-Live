@@ -2,12 +2,12 @@
 
 | Layer | Choice | Why |
 |---|---|---|
-| Runtime | Node.js ≥ 18 (developed on 24) | Single language across client/server, strong WS support |
+| Runtime | Node.js ≥ 22.13.0 | Required by `package.json`; built-in SQLite and optional env-file loading |
 | HTTP | Express 4 | Minimal, well-known, easy contract testing |
 | Realtime | `ws` (native WebSockets) | Lower overhead than Socket.IO, plain JSON frames as the contract requires |
 | Storage | SQLite via Node built-in `node:sqlite` | Zero-dependency persistent storage; swappable for Postgres/Mongo behind `src/store.js` |
 | Auth | `node:crypto` (scrypt + HMAC-SHA256) | No extra dependencies, secure defaults |
-| AI | Provider adapter: `mock` or OpenAI-compatible (Gemini / Groq / OpenRouter / OpenAI) | Works offline, real LLM when a key is present |
+| AI | `mock` by default or OpenAI-compatible chat completions | External calls require explicit provider selection, credentials and a compatible model/endpoint; see [AI usage](AI_USAGE_LOG.md) |
 | Client | Vanilla HTML/CSS/JS (no build step) | Fast, mobile-first, no toolchain |
 | Tests | `node:test` + `node:assert` + `ws` client | Built-in runner, real HTTP + WS contract tests |
 

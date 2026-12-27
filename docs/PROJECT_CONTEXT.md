@@ -19,9 +19,9 @@ Build **Krikbuzz Live**: a real-time match centre any fan would keep open throug
 | M6 | AI: one-line grounded commentary per ball; grounded "Ask the match" with refusal on unknown |
 | M7 | Product quality: responsive mobile UI, loading/empty/error states, keyboard & screen-reader basics |
 
-### Good to have (planned, not yet implemented)
-- G1 WebSocket scale-out across instances with Redis pub/sub
-- G2 AI innings summary with 3 highlights at innings end
+### Optional features
+- G1 — Redis pub/sub for multi-instance WebSocket fan-out: not implemented.
+- G2 — Asynchronous innings summary with three highlights: implemented when sufficient stored facts are available.
 
 ### Bonus (planned, not yet implemented)
 - Push notifications for wickets
@@ -32,10 +32,10 @@ Build **Krikbuzz Live**: a real-time match centre any fan would keep open throug
 
 - `GET /api/health` → `{ "status": "ok" }`
 - `POST /api/auth/signup` `{email,password,name}` and `POST /api/auth/login` `{email,password}` → `{ token, user }`. Bearer token auth.
-- `GET /api/matches`; `GET /api/matches/:id/balls?since=<seq>` → `{ "balls": [...] }` (all balls after `seq`)
+- `GET /api/matches`; `GET /api/matches/:id/balls?since=<seq>` → `{ "balls": [...] }` (ascending after `seq`, default 1000, maximum 5000)
 - WebSocket `/ws?matchId=<id>&since=<seq>`: every ball is a JSON message with `type: "ball"` and increasing integer `seq`
 - `POST /api/matches/:id/predictions` `{innings, over, bucket}` with bucket `0-5` | `6-10` | `11+`
-- `GET /api/matches/:id/leaderboard`; `POST /api/matches/:id/chat` `{text}`; `POST /api/matches/:id/ask` `{question}` → `{ "answer": "..." }`
+- `GET /api/matches/:id/leaderboard`; `POST /api/matches/:id/chat` `{text}` → `{message}` plus a match-room `chat` event; `POST /api/matches/:id/ask` `{question}` → `{answer, grounded}`
 - `POST /api/matches/:id/simulate` is admin only
 
 ## Walkthrough questions to be able to answer

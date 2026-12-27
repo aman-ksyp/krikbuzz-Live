@@ -8,10 +8,10 @@ A mobile-first **real-time cricket match centre with AI**: live scoreboard, ball
 
 - **Auth & roles** — signup/login with bearer tokens; `fan` and `admin` roles enforced server-side (scrypt password hashing, HMAC-signed tokens).
 - **Live feed** — every ball is stored with a monotonic `seq`; scoreboard (runs, wickets, overs of legal balls only, run rate) is derived from the ball log.
-- **Real-time fan-out** — WebSocket hub pushes every ball to every connected fan in < 1 s. Reconnecting clients send their last `seq` and receive exactly the missed balls, in order, before live ones.
+- **Real-time fan-out** — match-room WebSockets deliver live balls. Reconnect uses ordered replay from the last `seq` and HTTP history for truncated replay and missed commentary.
 - **Predictions & leaderboard** — pick the runs bucket (`0-5`, `6-10`, `11+`) for the next over; one prediction per fan per over, locked at over start, scored `10 / 3 / 0`.
-- **Fan chat** — per-match room, rate limited (5 messages / 10 s), AI moderation aborts abuse with HTTP `422`.
-- **AI** — one-line commentary per ball generated only from structured ball data; grounded Q&A answering only from stored data and refusing unanswerable questions.
+- **Fan chat** — accepted messages are stored then broadcast by WebSocket to the match room. The client merges the latest 50 on reconnect and deduplicates sender echoes. Limit: 5 messages / 10 s per user per match; moderation rejection: HTTP `422`.
+- **AI** — immediate deterministic commentary with optional asynchronous enrichment, match Q&A and three-highlight innings summaries. See the [AI usage log](docs/AI_USAGE_LOG.md) for configuration, safeguards and verification limits.
 - **Always-live demo** — a ball simulator drives match `demo` forever (a ball at least every 3 s), with a mock AI provider so it runs with zero API keys.
 
 ## Requirements
@@ -47,7 +47,7 @@ Copy `.env.example` to `.env` to override defaults. `.env` is loaded automatical
 | `PORT` | `3000` | HTTP + WS port |
 | `TOKEN_SECRET` | dev default | HMAC secret for auth tokens. In `NODE_ENV=production` it must be set explicitly, at least 32 characters, and must not be the dev default (`krikbuzz-dev-secret-change-me`) — startup fails otherwise |
 | `AI_PROVIDER` | `mock` | `mock` (offline deterministic) or `openai-compatible` |
-| `AI_BASE_URL` / `AI_API_KEY` / `AI_MODEL` | — | Works with Gemini, Groq, OpenRouter, OpenAI. Groq GPT-OSS: use `https://api.groq.com/openai/v1`, model `openai/gpt-oss-120b`, and set the optional vars below |
+| `AI_BASE_URL` / `AI_API_KEY` / `AI_MODEL` | OpenAI v1 / unset / `gpt-4o-mini` | Choose a compatible chat-completions endpoint and model. Groq GPT-OSS example: `https://api.groq.com/openai/v1`, model `openai/gpt-oss-120b`, and the optional settings below |
 | `AI_TOKEN_FIELD` | `max_tokens` | Token-limit field sent to the provider. Use `max_completion_tokens` for Groq GPT-OSS reasoning models |
 | `AI_MIN_TOKENS` | `0` | Minimum token budget floor applied to every AI feature (e.g. `256` for GPT-OSS) |
 | `AI_REASONING_EFFORT` | empty | Sent as `reasoning_effort` when non-empty (e.g. `low` for GPT-OSS) |

@@ -1,9 +1,15 @@
 # LAST_SESSION
 
-## 2026-12-27 — Chunk 18B (awaiting review)
+## 2026-12-27 — Chunk 19
+- Confirmed server chat fan-out on `0924b2d`; fixed delayed history overwriting concurrent messages in `public/app.js`. Updated `tests/{unit,contract}.test.js`.
+- Updated README, `docs/{TECH_STACK,KNOWN_ISSUES,PROJECT_CONTEXT,ARCHITECTURE,API_REFERENCE,TASKS,CHANGELOG}.md` and `.agent/{CURRENT_STATE,LAST_SESSION,NEXT_STEPS,FILE_INDEX}.md`; added `docs/AI_USAGE_LOG.md`.
+- Local unit 73/73, contract 20/20. No test blockers. Reconnect history is bounded to 50 chat messages. No new live AI verification.
+- Next: review the unstaged changes and new AI log before any Git or deployment action.
+
+## 2026-12-27 — Chunk 18B (reviewed, committed and pushed)
 - `public/app.js` retains pending full recovery across sockets; `tests/unit.test.js` covers failed retries, stale responses, live updates and gap repair. Updated `docs/{API_REFERENCE,TASKS,CHANGELOG}.md` and `.agent/{CURRENT_STATE,NEXT_STEPS,LAST_SESSION}.md`.
 - Unit 72/72 and contract 19/19 passed. No blockers. Gaps beyond the 5000-ball HTTP page may remain pending.
-- Next: review the working diff and await approval.
+- Follow-up completed: the working diff was reviewed, committed and pushed.
 
 ## 2026-12-27 — Chunk 18 (awaiting review)
 - Reconciled reset history and protected automatic/manual delivery across restarts. No schema or wire changes.

@@ -520,23 +520,34 @@ async function loadLeaderboard() {
 }
 
 /* ---------- Chat ---------- */
+let chatDuringLoad;
 async function loadChat() {
+  const ws = state.ws;
+  const pending = new Map();
+  chatDuringLoad = pending;
   try {
     const data = await api(`/api/matches/${state.matchId}/chat?limit=50`);
-    const list = $('chat-list');
-    list.innerHTML = '';
-    const items = data.messages || [];
+    if (ws !== state.ws || chatDuringLoad !== pending || !Array.isArray(data?.messages)) return;
+    // The history snapshot can predate a WebSocket delivery or the sender's POST response.
+    for (const m of data.messages) pending.set(m.id, m);
+    chatDuringLoad = null;
+    $('chat-list').innerHTML = '';
     state.chatSeen.clear();
-    $('chat-empty').hidden = items.length > 0;
-    for (const m of items) appendChatItem(m);
+    $('chat-empty').hidden = pending.size > 0;
+    for (const m of [...pending.values()].sort((a, b) => a.id - b.id)) appendChatItem(m);
   } catch {
-    /* non-fatal */
+    /* Keep the current chat if history is unavailable. */
+  } finally {
+    if (chatDuringLoad === pending) chatDuringLoad = null;
   }
 }
 
 function appendChatItem(m) {
   if (!m || (m.id != null && state.chatSeen.has(m.id))) return;
-  if (m && m.id != null) state.chatSeen.add(m.id);
+  if (m.id != null) {
+    state.chatSeen.add(m.id);
+    chatDuringLoad?.set(m.id, m);
+  }
   const list = $('chat-list');
   $('chat-empty').hidden = true;
   const li = document.createElement('li');
