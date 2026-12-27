@@ -1,6 +1,10 @@
 # DATABASE
 
-Engine: SQLite via Node's built-in `node:sqlite` (`DatabaseSync`). File: `data/krikbuzz.db` (configurable via `DB_PATH`). Schema is created idempotently on boot in `src/db.js`.
+With `DATABASE_URL`, the server uses PostgreSQL (Neon). Without it, local development uses `node:sqlite` at `data/krikbuzz.db` (`DB_PATH`). Both use the five tables below. PostgreSQL uses `SERIAL` for SQLite autoincrement IDs and `BIGINT` for epoch milliseconds; flags remain integers. Schema creation is idempotent.
+
+## Importing existing data
+
+Stop local writers and back up the SQLite database before import. Create an empty, dedicated Neon database. Set `DATABASE_URL` locally to its direct TLS connection string and `DB_PATH` to the source file. Run `npm run migrate:neon` **before starting the cloud app or seeding**. The importer opens SQLite read-only, copies all five tables in dependency order, checks counts and advances ID sequences. Nonempty targets are rejected; failed imports roll back. Keep the source and backup for recovery. A demo reset still clears earlier balls and predictions; PostgreSQL is not a historical archive.
 
 ## Tables
 

@@ -8,6 +8,7 @@ const { createMatchRoutes } = require('./routes/matches');
 function createApp({ store, auth, matchService, simulator, ai, hub, config = require('./config') }) {
   const app = express();
   app.disable('x-powered-by');
+  if (process.env.RENDER === 'true') app.set('trust proxy', 1);
   app.use(express.json({ limit: '32kb' }));
 
   app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
@@ -26,7 +27,8 @@ function createApp({ store, auth, matchService, simulator, ai, hub, config = req
       return res.status(400).json({ error: 'Invalid JSON body' });
     }
     if (err && err.status) return res.status(err.status).json({ error: err.message });
-    console.error('[error]', err);
+    if (err.code === '23505') return res.status(409).json({ error: 'Already registered or predicted' });
+    console.error('[error]', err.code || err.name);
     res.status(500).json({ error: 'Internal server error' });
   });
 

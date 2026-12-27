@@ -1,5 +1,7 @@
 'use strict';
 
+const asyncHandler = require('../asyncHandler');
+
 const express = require('express');
 const { pipeline } = require('node:stream');
 const { isValidBucket, BUCKETS } = require('../scoring');
@@ -77,10 +79,10 @@ function createMatchRoutes({ store, auth, matchService, simulator, ai, hub, conf
   });
 
   // GET /api/matches/:id/leaderboard
-  router.get('/matches/:id/leaderboard', (req, res) => {
+  router.get('/matches/:id/leaderboard', asyncHandler(async (req, res) => {
     const match = store.getMatch(req.params.id);
     if (!match) return res.status(404).json({ error: 'Match not found' });
-    const leaderboard = store.getLeaderboard(match.id).map((r) => ({
+    const leaderboard = (await store.getLeaderboard(match.id)).map((r) => ({
       userId: r.userId,
       name: r.name,
       points: r.points || 0,
@@ -88,22 +90,22 @@ function createMatchRoutes({ store, auth, matchService, simulator, ai, hub, conf
       total: r.total || 0,
     }));
     res.json({ leaderboard });
-  });
+  }));
 
   // GET /api/matches/:id/predictions/current
-  router.get('/matches/:id/predictions/current', auth.optionalAuth, (req, res) => {
+  router.get('/matches/:id/predictions/current', auth.optionalAuth, asyncHandler(async (req, res) => {
     const match = store.getMatch(req.params.id);
     if (!match) return res.status(404).json({ error: 'Match not found' });
     const target = matchService.predictionTarget(match.id);
     const innings = target ? target.innings : match.current_innings;
     const over = target ? target.over : match.current_over;
     const open = target ? target.open : false;
-    const myPrediction = req.user ? store.getPrediction(match.id, req.user.id, innings, over) : null;
+    const myPrediction = req.user ? await store.getPrediction(match.id, req.user.id, innings, over) : null;
     res.json({ innings, over, open, buckets: BUCKETS, myPrediction });
-  });
+  }));
 
   // POST /api/matches/:id/predictions { innings, over, bucket }
-  router.post('/matches/:id/predictions', auth.requireAuth, (req, res) => {
+  router.post('/matches/:id/predictions', auth.requireAuth, asyncHandler(async (req, res) => {
     const match = store.getMatch(req.params.id);
     if (!match) return res.status(404).json({ error: 'Match not found' });
     const { innings, over, bucket } = req.body || {};
@@ -113,13 +115,13 @@ function createMatchRoutes({ store, auth, matchService, simulator, ai, hub, conf
     if (!isValidBucket(bucket)) {
       return res.status(400).json({ error: `bucket must be one of ${BUCKETS.join(', ')}` });
     }
-    const existing = store.getPrediction(match.id, req.user.id, innings, over);
+    const existing = await store.getPrediction(match.id, req.user.id, innings, over);
     if (existing) return res.status(409).json({ error: 'You already predicted this over' });
     if (!matchService.isOverOpen(match.id, innings, over)) {
       return res.status(423).json({ error: 'Predictions are locked for this over' });
     }
 
-    const prediction = store.createPrediction({
+    const prediction = await store.createPrediction({
       matchId: match.id,
       userId: req.user.id,
       innings,
@@ -127,19 +129,19 @@ function createMatchRoutes({ store, auth, matchService, simulator, ai, hub, conf
       bucket,
     });
     res.status(201).json({ prediction });
-  });
+  }));
 
   // GET /api/matches/:id/chat?limit=50
-  router.get('/matches/:id/chat', (req, res) => {
+  router.get('/matches/:id/chat', asyncHandler(async (req, res) => {
     const match = store.getMatch(req.params.id);
     if (!match) return res.status(404).json({ error: 'Match not found' });
     const limitRaw = parseInt(req.query.limit, 10);
     const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(limitRaw, 1), 200) : 50;
-    res.json({ messages: store.getChat(match.id, limit) });
-  });
+    res.json({ messages: await store.getChat(match.id, limit) });
+  }));
 
   // POST /api/matches/:id/chat { text }
-  router.post('/matches/:id/chat', auth.requireAuth, async (req, res) => {
+  router.post('/matches/:id/chat', auth.requireAuth, asyncHandler(async (req, res) => {
     try {
       const match = store.getMatch(req.params.id);
       if (!match) return res.status(404).json({ error: 'Match not found' });
@@ -156,7 +158,7 @@ function createMatchRoutes({ store, auth, matchService, simulator, ai, hub, conf
         return res.status(429).json({ error: 'Rate limit exceeded: 5 messages per 10 seconds' });
       }
 
-      const message = store.addChat({
+      const message = await store.addChat({
         matchId: match.id,
         userId: req.user.id,
         userName: req.user.name,
@@ -167,7 +169,7 @@ function createMatchRoutes({ store, auth, matchService, simulator, ai, hub, conf
     } catch (err) {
       res.status(500).json({ error: 'Chat failed' });
     }
-  });
+  }));
 
   // POST /api/matches/:id/ask { question } -> { answer }
   const askLimit = createRateLimiter({
@@ -178,7 +180,7 @@ function createMatchRoutes({ store, auth, matchService, simulator, ai, hub, conf
     message: 'Too many questions, try again later',
   });
 
-  router.post('/matches/:id/ask', auth.optionalAuth, askLimit, async (req, res) => {
+  router.post('/matches/:id/ask', auth.optionalAuth, askLimit, asyncHandler(async (req, res) => {
     const match = store.getMatch(req.params.id);
     if (!match) return res.status(404).json({ error: 'Match not found' });
     const question = typeof req.body?.question === 'string' ? req.body.question.trim() : '';
@@ -186,10 +188,10 @@ function createMatchRoutes({ store, auth, matchService, simulator, ai, hub, conf
     if (question.length > 400) return res.status(400).json({ error: 'Question too long' });
     const result = await ai.answer(match.id, question);
     res.json(result);
-  });
+  }));
 
   // POST /api/matches/:id/simulate (admin only)
-  router.post('/matches/:id/simulate', auth.requireAdmin, async (req, res) => {
+  router.post('/matches/:id/simulate', auth.requireAdmin, asyncHandler(async (req, res) => {
     const match = store.getMatch(req.params.id);
     if (!match) return res.status(404).json({ error: 'Match not found' });
     const countRaw = req.body?.count;
@@ -212,7 +214,7 @@ function createMatchRoutes({ store, auth, matchService, simulator, ai, hub, conf
       ...slot,
     });
     res.status(201).json({ ball: result.ball, score: result.score });
-  });
+  }));
 
   function simulatorMatchId() {
     return require('../config').simulatorMatchId;

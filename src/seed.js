@@ -67,4 +67,18 @@ function ensureAdminSeed(store, serverConfig = {}) {
   return { user, action, usedDefaultPassword: credentials.isDefault };
 }
 
-module.exports = { DEV_ADMIN_EMAIL, DEV_ADMIN_PASSWORD, resolveAdminCredentials, seedAdmin, ensureAdminSeed };
+async function seedCloudAdmin(store, credentials, createOnly = false) {
+  const { email, password } = resolveAdminCredentials(credentials);
+  if (password === DEV_ADMIN_PASSWORD) throw new Error('Set a unique ADMIN_PASSWORD before cloud seeding');
+  const existing = await store.getUserByEmail(email);
+  if (existing && createOnly) return null;
+  const fields = { email, name: existing?.name || 'Admin', passwordHash: hashPassword(password), role: 'admin' };
+  if (existing) {
+    await store.updateUserAdmin(existing.id, fields);
+    return { action: 'updated' };
+  }
+  await store.createUser(fields);
+  return { action: 'created' };
+}
+
+module.exports = { DEV_ADMIN_EMAIL, DEV_ADMIN_PASSWORD, resolveAdminCredentials, seedAdmin, ensureAdminSeed, seedCloudAdmin };

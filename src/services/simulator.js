@@ -57,8 +57,8 @@ function createSimulator({ matchService, store, config }) {
       try {
         let current = store.getMatch(matchId);
         if (!current) break;
-        if (current.status === 'completed') current = matchService.resetMatch(matchId);
-        const slot = matchService.nextSlot(current) || matchService.nextSlot(matchService.resetMatch(matchId));
+        if (current.status === 'completed') current = await matchService.resetMatch(matchId);
+        const slot = matchService.nextSlot(current) || matchService.nextSlot(await matchService.resetMatch(matchId));
         if (!slot) break;
         result = await bowlOne(matchId, slot, {
           waitForCommentary: false,

@@ -1,5 +1,7 @@
 'use strict';
 
+const asyncHandler = require('./asyncHandler');
+
 const crypto = require('crypto');
 const config = require('./config');
 
@@ -45,38 +47,43 @@ function issueToken(user) {
 }
 
 function createAuth({ store }) {
-  function authenticate(req) {
+  async function authenticate(req) {
     const header = req.headers.authorization || '';
     const token = header.startsWith('Bearer ') ? header.slice(7).trim() : null;
     if (!token) return null;
     const payload = verifyToken(token);
     if (!payload || !payload.sub) return null;
-    const user = store.getUserById(payload.sub);
+    const user = await store.getUserById(payload.sub);
     if (!user) return null;
     return { id: user.id, email: user.email, name: user.name, role: user.role };
   }
 
-  function requireAuth(req, res, next) {
-    const user = authenticate(req);
+  async function requireAuth(req, res, next) {
+    const user = await authenticate(req);
     if (!user) return res.status(401).json({ error: 'Authentication required' });
     req.user = user;
     next();
   }
 
-  function optionalAuth(req, res, next) {
-    req.user = authenticate(req);
+  async function optionalAuth(req, res, next) {
+    req.user = await authenticate(req);
     next();
   }
 
-  function requireAdmin(req, res, next) {
-    const user = authenticate(req);
+  async function requireAdmin(req, res, next) {
+    const user = await authenticate(req);
     if (!user) return res.status(401).json({ error: 'Authentication required' });
     if (user.role !== 'admin') return res.status(403).json({ error: 'Admin only' });
     req.user = user;
     next();
   }
 
-  return { authenticate, requireAuth, optionalAuth, requireAdmin };
+  return {
+    authenticate,
+    requireAuth: asyncHandler(requireAuth),
+    optionalAuth: asyncHandler(optionalAuth),
+    requireAdmin: asyncHandler(requireAdmin),
+  };
 }
 
 module.exports = { hashPassword, verifyPassword, signToken, verifyToken, issueToken, createAuth };

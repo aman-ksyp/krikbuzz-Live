@@ -42,8 +42,7 @@ function createMatchService({ store, hub, ai, config }) {
     return first.runs + 1;
   }
 
-  function inningsComplete(matchId, innings) {
-    const score = deriveScoreboard(inningsBalls(matchId, innings));
+  function inningsComplete(matchId, innings, score = deriveScoreboard(inningsBalls(matchId, innings))) {
     if (score.wickets >= MAX_WICKETS) return true;
     if (score.legalBalls >= maxLegalBalls) return true;
     if (innings === 2 && score.runs >= targetFor(matchId)) return true;
@@ -131,7 +130,7 @@ function createMatchService({ store, hub, ai, config }) {
       const text = typeof result === 'string' ? result.trim() : '';
       if (!text || text === fallback || !isGrounded(text, facts)) return fallback;
       if ((resetVersions.get(matchId) || 0) !== version) return fallback;
-      store.setBallCommentary(matchId, ball.seq, text);
+      await store.setBallCommentary(matchId, ball.seq, text);
       if ((resetVersions.get(matchId) || 0) !== version) return fallback;
       hub.publish(matchId, { type: 'commentary_update', seq: ball.seq, commentary: text });
       return text;
@@ -183,34 +182,31 @@ function createMatchService({ store, hub, ai, config }) {
       currentOver = ball.ballInOver >= 6 ? ball.over + 1 : ball.over;
     }
 
-    // Atomic: ball insert, completion evaluation and progress update share one
-    // transaction. inningsComplete() runs after the ball is inserted (so it sees
-    // the new ball) but before commit, keeping insert and progress atomic.
-    let inningsEnded = false;
-    let matchEnded = false;
-    const seq = store.appendBallAtomic(matchId, ball, () => {
-      const ended = inningsComplete(matchId, ball.innings);
-      inningsEnded = ended;
-      matchEnded = ended && ball.innings === 2;
-      if (!ended) return { currentInnings, currentOver, status };
-      if (ball.innings === 1) return { currentInnings: 2, currentOver: 0, status };
-      return { currentInnings, currentOver, status: 'completed' };
-    });
-    ball.seq = seq;
-
-    // Scoreboard for the innings this ball belongs to (before any transition).
-    const score = scoreboard(matchId, ball.innings);
-
-    ball.commentary = mock.commentary({ ball, score });
-    store.setBallCommentary(matchId, seq, ball.commentary);
-
-    // Over closed? Score predictions for that over.
+    const deliveries = [...inningsBalls(matchId, ball.innings), ball];
+    const score = deriveScoreboard(deliveries);
+    const inningsEnded = inningsComplete(matchId, ball.innings, score);
+    const matchEnded = inningsEnded && ball.innings === 2;
+    if (matchEnded) status = 'completed';
+    else if (inningsEnded) {
+      currentInnings = 2;
+      currentOver = 0;
+    }
+    const progress = { currentInnings, currentOver, status };
+    const closed = (legal && ball.ballInOver >= 6) || inningsEnded;
     let scored = 0;
-    if (legal && ball.ballInOver >= 6) {
-      scored = scoreOverPredictions(matchId, ball.innings, ball.over, seq);
-    } else if (inningsEnded) {
-      // Innings ended mid-over (all out / target reached): score the partial over too.
-      scored = scoreOverPredictions(matchId, ball.innings, ball.over, seq);
+    let seq;
+    if (store.persistDelivery) {
+      const total = closed ? overTotal(deliveries.filter(b => b.over === ball.over)) : null;
+      ball.commentary = mock.commentary({ ball, score });
+      ({ seq, scored } = await store.persistDelivery(matchId, ball, progress, total));
+      ball.seq = seq;
+      if (closed) hub.publish(matchId, { type: 'over_end', seq, innings: ball.innings, over: ball.over, total, scored });
+    } else {
+      seq = store.appendBallAtomic(matchId, ball, () => progress);
+      ball.seq = seq;
+      ball.commentary = mock.commentary({ ball, score });
+      store.setBallCommentary(matchId, seq, ball.commentary);
+      if (closed) scored = scoreOverPredictions(matchId, ball.innings, ball.over, seq);
     }
 
     const event = { type: 'ball', seq, ball: { ...ball }, score };
@@ -246,7 +242,12 @@ function createMatchService({ store, hub, ai, config }) {
   function resetMatch(matchId) {
     const match = store.getMatch(matchId);
     if (!match) throw Object.assign(new Error('Match not found'), { status: 404 });
-    store.resetMatch(matchId);
+    const pending = store.resetMatch(matchId);
+    if (pending) return pending.then(() => finishReset(matchId, match));
+    return finishReset(matchId, match);
+  }
+
+  function finishReset(matchId, match) {
     for (const key of [...closedOvers]) {
       if (key.startsWith(`${matchId}:`)) closedOvers.delete(key);
     }

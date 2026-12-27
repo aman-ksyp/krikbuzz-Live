@@ -14,7 +14,7 @@ const { ensureAdminSeed } = require('./seed');
 
 function ensureDemoMatch(store) {
   if (!store.getMatch(config.simulatorMatchId)) {
-    store.createMatch({
+    return store.createMatch({
       id: config.simulatorMatchId,
       title: 'India vs Australia — Live Demo',
       teamA: 'IND',
@@ -26,14 +26,34 @@ function ensureDemoMatch(store) {
 function createServer({ dbPath = config.dbPath, startSimulator = config.simulatorEnabled, config: serverConfig = config } = {}) {
   const db = initDb(dbPath);
   const store = createStore(db);
+  ensureDemoMatch(store);
+  ensureAdminSeed(store, serverConfig);
+  return assembleServer(db, store, serverConfig, startSimulator);
+}
+
+async function createCloudServer(databaseUrl, serverConfig = config) {
+  const { openPool, createPostgresStore } = require('./postgres');
+  const { seedCloudAdmin } = require('./seed');
+  const pool = openPool(databaseUrl);
+  try {
+    const store = await createPostgresStore(pool);
+    await ensureDemoMatch(store);
+    if (serverConfig.adminAutoSeed && serverConfig.adminPassword) {
+      await seedCloudAdmin(store, { email: serverConfig.adminEmail, password: serverConfig.adminPassword }, true);
+    }
+    return assembleServer({ close: () => pool.end() }, store, serverConfig, serverConfig.simulatorEnabled);
+  } catch (err) {
+    await pool.end();
+    throw err;
+  }
+}
+
+function assembleServer(db, store, serverConfig, startSimulator) {
   const auth = createAuth({ store });
   const hub = createHub({ store });
   const ai = createAI({ store });
   const matchService = createMatchService({ store, hub, ai, config: serverConfig });
   const simulator = createSimulator({ matchService, store, config: serverConfig });
-
-  ensureDemoMatch(store);
-  ensureAdminSeed(store, serverConfig);
 
   const app = createApp({ store, auth, matchService, simulator, ai, hub, config: serverConfig });
   const server = http.createServer(app);
@@ -46,7 +66,7 @@ function createServer({ dbPath = config.dbPath, startSimulator = config.simulato
     hub.close();
     await new Promise((resolve) => server.close(resolve));
     try {
-      db.close();
+      await db.close();
     } catch {
       /* already closed */
     }
@@ -55,8 +75,9 @@ function createServer({ dbPath = config.dbPath, startSimulator = config.simulato
   return { server, app, store, auth, hub, ai, matchService, simulator, db, close };
 }
 
-if (require.main === module) {
-  const ctx = createServer();
+async function start() {
+  if (process.env.RENDER === 'true' && !process.env.DATABASE_URL) throw new Error('DATABASE_URL required on Render');
+  const ctx = process.env.DATABASE_URL ? await createCloudServer(process.env.DATABASE_URL) : createServer();
   ctx.server.listen(config.port, config.host, () => {
     console.log(`Krikbuzz Live listening on http://localhost:${config.port}`);
   });
@@ -67,4 +88,9 @@ if (require.main === module) {
   process.on('SIGTERM', shutdown);
 }
 
-module.exports = { createServer, ensureDemoMatch };
+if (require.main === module) start().catch(err => {
+  console.error('Startup failed. Check DATABASE_URL and server configuration.', err.code || err.name);
+  process.exitCode = 1;
+});
+
+module.exports = { createServer, createCloudServer, ensureDemoMatch };

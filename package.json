@@ -10,13 +10,16 @@
     "test": "node tests/contract.test.js",
     "test:unit": "node tests/unit.test.js",
     "seed": "node --env-file-if-exists=.env scripts/seed.js",
-    "simulate": "node --env-file-if-exists=.env scripts/seed.js"
+    "simulate": "node --env-file-if-exists=.env scripts/seed.js",
+    "migrate:neon": "node --env-file-if-exists=.env scripts/migrate-neon.js",
+    "test:postgres": "node --test tests/postgres.test.js"
   },
   "engines": {
     "node": ">=22.13.0"
   },
   "dependencies": {
     "express": "^4.19.2",
+    "pg": "^8.16.3",
     "ws": "^8.18.0"
   }
 }

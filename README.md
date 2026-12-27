@@ -41,7 +41,8 @@ For local overrides, copy [.env.example](.env.example) to `.env`. Only `start`, 
 | Setting | Default | Purpose |
 |---|---|---|
 | `PORT` | `3000` | HTTP and WebSocket port |
-| `DB_PATH` | `data/krikbuzz.db` | SQLite file |
+| `DB_PATH` | `data/krikbuzz.db` | Local SQLite file when `DATABASE_URL` is unset |
+| `DATABASE_URL` | unset | PostgreSQL connection string; required on Render. Set as a secret. |
 | `SIMULATOR_INTERVAL_MS` | `2500` | Demo delivery interval in milliseconds (maximum 3000) |
 | `MATCH_MAX_OVERS` | `20` | Overs per innings |
 
@@ -77,7 +78,13 @@ The default `mock` provider uses local match records. For external enrichment, s
 | `AI_REASONING_EFFORT` | empty | Sent as `reasoning_effort` when non-empty (e.g. `low` for GPT-OSS) |
 | `AI_INCLUDE_REASONING` | unset | Sent as `include_reasoning` when true/false (e.g. `false` for GPT-OSS); omitted by default |
 
+## Render deployment
+
+Use one web instance, Node 24, `npm ci`, `npm start` and health path `/api/health`. Set `NODE_ENV=production`, `TOKEN_SECRET` and `DATABASE_URL` in Render. For a fresh dedicated database, startup initializes tables automatically. To retain existing SQLite data, [import before first startup](docs/DATABASE.md#importing-existing-data). The optional blueprint defaults to mock AI and no admin seed; configure these separately if needed.
+
 ## Testing
+
+For PostgreSQL integration, set `TEST_POSTGRES_URL` to a local PostgreSQL instance with database creation privileges and run `npm run test:postgres`. It creates and removes a temporary database.
 
 Run both suites separately. Allow about four minutes for the contract suite, which includes real rate-limit waits.
 
@@ -88,7 +95,7 @@ npm run test:unit    # unit, client VM, simulator and persistence tests
 
 ## Architecture and Tech Stack
 
-Node.js and Express serve the vanilla browser client and REST API. The `ws` hub broadcasts match events and replays missed deliveries from SQLite. Server code lives in `src/`, the browser client in `public/`, the seed CLI in `scripts/` and automated checks in `tests/`.
+Node.js and Express serve the vanilla browser client and REST API. The `ws` hub broadcasts match events and replays missed deliveries from SQLite or PostgreSQL-backed match history. Server code lives in `src/`, the browser client in `public/`, the seed CLI in `scripts/` and automated checks in `tests/`.
 
 ## Documentation
 

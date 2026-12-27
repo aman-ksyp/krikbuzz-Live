@@ -17,17 +17,26 @@ const credentials = resolveAdminCredentials({
   password: process.argv[3] || config.adminPassword,
 });
 
-const db = initDb(config.dbPath);
-const store = createStore(db);
-
-try {
-  ensureDemoMatch(store);
-  const { action } = seedAdmin(store, credentials);
-  console.log(action === 'created' ? `Created admin ${credentials.email}` : `Updated admin ${credentials.email}`);
-  if (credentials.isDefault) {
-    console.log('Using the documented development default password (set ADMIN_PASSWORD to override).');
+async function main() {
+  const url = process.env.DATABASE_URL;
+  if (!url && process.env.RENDER === 'true') throw new Error('DATABASE_URL required');
+  const { openPool, createPostgresStore } = require('../src/postgres');
+  const { seedCloudAdmin } = require('../src/seed');
+  const db = url ? openPool(url) : initDb(config.dbPath);
+  try {
+    const store = url ? await createPostgresStore(db) : createStore(db);
+    await ensureDemoMatch(store);
+    const { action } = url ? await seedCloudAdmin(store, credentials) : seedAdmin(store, credentials);
+    console.log(action === 'created' ? `Created admin ${credentials.email}` : `Updated admin ${credentials.email}`);
+    if (credentials.isDefault) console.log('Using the documented development default password (set ADMIN_PASSWORD to override).');
+    console.log(`Match "${config.simulatorMatchId}" ready. Start server with: npm start`);
+  } finally {
+    if (url) await db.end();
+    else db.close();
   }
-  console.log(`Match "${config.simulatorMatchId}" ready. Start server with: npm start`);
-} finally {
-  db.close();
 }
+
+main().catch(err => {
+  console.error('Seed failed. Check database settings and custom admin credentials.', err.code || err.name);
+  process.exitCode = 1;
+});

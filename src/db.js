@@ -2,7 +2,6 @@
 
 const fs = require('fs');
 const path = require('path');
-const { DatabaseSync } = require('node:sqlite');
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
@@ -77,6 +76,7 @@ function initDb(dbPath) {
   if (dbPath !== ':memory:') {
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   }
+  const { DatabaseSync } = require('node:sqlite');
   const db = new DatabaseSync(dbPath);
   db.exec('PRAGMA journal_mode = WAL;');
   db.exec('PRAGMA foreign_keys = ON;');
@@ -84,4 +84,8 @@ function initDb(dbPath) {
   return db;
 }
 
-module.exports = { initDb };
+const postgresSchema = SCHEMA
+  .replaceAll('INTEGER PRIMARY KEY AUTOINCREMENT', 'SERIAL PRIMARY KEY')
+  .replaceAll('created_at INTEGER', 'created_at BIGINT');
+
+module.exports = { initDb, postgresSchema };

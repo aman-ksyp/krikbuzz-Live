@@ -1,5 +1,7 @@
 'use strict';
 
+const asyncHandler = require('../asyncHandler');
+
 const express = require('express');
 const { hashPassword, verifyPassword, issueToken } = require('../auth');
 const { createRateLimiter } = require('../rateLimit');
@@ -30,7 +32,7 @@ function createAuthRoutes({ store, auth, config = require('../config') }) {
     message: 'Too many signups, try again later',
   });
 
-  router.post('/signup', signupLimit, (req, res) => {
+  router.post('/signup', signupLimit, asyncHandler(async (req, res) => {
     const { email, password, name } = req.body || {};
     if (!isEmail(email)) return res.status(400).json({ error: 'Valid email required' });
     if (typeof password !== 'string' || password.length < 6) {
@@ -39,10 +41,10 @@ function createAuthRoutes({ store, auth, config = require('../config') }) {
     if (typeof name !== 'string' || !name.trim()) return res.status(400).json({ error: 'Name required' });
 
     const normalized = email.toLowerCase().trim();
-    if (store.getUserByEmail(normalized)) return res.status(409).json({ error: 'Email already registered' });
+    if (await store.getUserByEmail(normalized)) return res.status(409).json({ error: 'Email already registered' });
 
     // Role is always fan on signup; admins are seeded by script.
-    const user = store.createUser({
+    const user = await store.createUser({
       email: normalized,
       name: name.trim().slice(0, 60),
       passwordHash: hashPassword(password),
@@ -50,19 +52,19 @@ function createAuthRoutes({ store, auth, config = require('../config') }) {
     });
     const token = issueToken(user);
     res.status(201).json({ token, user: publicUser(user) });
-  });
+  }));
 
-  router.post('/login', loginLimit, (req, res) => {
+  router.post('/login', loginLimit, asyncHandler(async (req, res) => {
     const { email, password } = req.body || {};
     if (!isEmail(email) || typeof password !== 'string') {
       return res.status(400).json({ error: 'Email and password required' });
     }
-    const user = store.getUserByEmail(email.toLowerCase().trim());
+    const user = await store.getUserByEmail(email.toLowerCase().trim());
     if (!user || !verifyPassword(password, user.password_hash)) {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
     res.json({ token: issueToken(user), user: publicUser(user) });
-  });
+  }));
 
   router.get('/me', auth.requireAuth, (req, res) => {
     res.json({ user: req.user });
