@@ -1,10 +1,17 @@
-# Krikbuzz Live — local compliance, 2026-12-27
+# Krikbuzz Live — verification, 2026-12-27
 
-**Application baseline:** `main` at `ee71d54`. PASS denotes local evidence, not production certification. M3 (deployed latency) and M6 (live AI) remain PARTIAL.
+**Application baseline:** `6916b91`. PASS denotes local evidence, not production certification. M3 (deployed latency) and M6 (live AI) remain PARTIAL.
+
+## [Render demo](https://krikbuzz-live-l1gl.onrender.com) smoke check
+
+- Homepage, health, current prediction window, leaderboard and chat history returned HTTP 200. The owner confirmed access on mobile and in incognito mode.
+- Two WebSocket clients both received sequences 284, 285 and 286. A new connection with `since=284` replayed 285 and 286 before `connected`. This is not a 50-client latency measurement.
+- Ask returned a grounded current score and refused an unrelated weather question. These responses do not establish whether Groq or the deterministic fallback answered.
+- No production accounts, predictions or chat messages were created by this check. Hosted restart persistence was not tested.
 
 ## Verification ledger
 
-- Latest reported local run: **81 unit tests passed** (`npm run test:unit`) and **26 contract tests passed** (`npm test`). The documentation review did not rerun either suite. See [testing instructions](TESTING.md).
+- Pre-deployment local run on Node 24.19.0: **108 passed** — 81 unit (`npm run test:unit`), 26 contract (`npm test`) and one isolated PostgreSQL integration test (`npm run test:postgres`). Production-mode health returned `ok` against temporary local PostgreSQL. See [testing instructions](TESTING.md).
 - Earlier working tree based on `20754d3`: 80 unit and 26 contract passes, plus nine syntax checks. These are historical results, not additional tests to count.
 - References below identify starting lines in [U: unit](../tests/unit.test.js) and [C: contract](../tests/contract.test.js). U1995 covers stale messages from a replaced WebSocket.
 

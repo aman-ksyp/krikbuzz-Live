@@ -1,5 +1,9 @@
 # Krikbuzz Live
 
+**[Open the live demo](https://krikbuzz-live-l1gl.onrender.com)** · [Health check](https://krikbuzz-live-l1gl.onrender.com/api/health) · [Verification results](docs/COMPLIANCE.md)
+
+Watch the simulated score change without refreshing, then ask “What is the current score?” Sign up as a fan to predict the next over or join the chat. The free Render instance may take a moment to wake up.
+
 ## Overview
 
 Krikbuzz Live is a mobile-first cricket match centre. Follow a simulated match ball by ball, predict the next over and ask questions about the current innings. The local demo runs without an external AI account.
