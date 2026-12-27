@@ -74,7 +74,8 @@ The default `mock` provider uses local match records. For external enrichment, s
 
 | Var | Default | Notes |
 |---|---|---|
-| `AI_TIMEOUT_MS` | `6000` | Provider request timeout in milliseconds |
+| `AI_TIMEOUT_MS` | `6000` | Shared timeout in milliseconds across providers |
+| `GEMINI_API_KEY` / `GEMINI_MODEL` | unset | Set both server-side in external mode to try Gemini first. Choose an available model ID in Google AI Studio. Keep the existing `AI_*` settings for Groq fallback. Leave both blank for the existing single-provider setup. |
 | `AI_PROVIDER` | `mock` | `mock` (offline deterministic) or `openai-compatible` |
 | `AI_BASE_URL` / `AI_API_KEY` / `AI_MODEL` | OpenAI v1 / unset / `gpt-4o-mini` | Choose a compatible chat-completions endpoint and model. Groq GPT-OSS example: `https://api.groq.com/openai/v1`, model `openai/gpt-oss-120b`, and the optional settings below |
 | `AI_TOKEN_FIELD` | `max_tokens` | Token-limit field sent to the provider. Use `max_completion_tokens` for Groq GPT-OSS reasoning models |

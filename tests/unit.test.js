@@ -2081,3 +2081,53 @@ test('ai: 429 pauses other features until Retry-After and recovers without retri
     restoreAiConfig(config, prev);
   }
 });
+
+test('ai: Gemini selects fresh lines, then only its own 429 pauses it; Groq stays available', async t => {
+  const config = require('../src/config');
+  const adapter = require('../src/ai/openai');
+  const prev = { ...config };
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  t.after(() => Object.assign(config, prev));
+  Object.assign(config, {
+    geminiApiKey: 'test-google', geminiModel: 'test-flash', aiApiKey: 'test-groq',
+    aiBaseUrl: 'https://api.groq.com/openai/v1', aiModel: 'test-oss', aiReasoningEffort: 'low',
+  });
+  const calls = [];
+  t.mock.method(global, 'fetch', async (url, init) => {
+    calls.push([new URL(url).hostname, init.headers.Authorization, JSON.parse(init.body)]);
+    if (calls.length === 3) return new Response(null, { status: 429 });
+    const content = calls.length < 3 ? `Gill takes ${calls.length} off Starc` : '{"allowed":true,"reason":"ok"}';
+    return Response.json({ choices: [{ message: { content } }] });
+  });
+  const styles = new Map();
+  for (const runs of [1, 2]) {
+    const ball = { batsman: 'Gill', bowler: 'Starc', runs };
+    assert.equal(await adapter.commentary({ ball, score: {}, styles }), `Gill takes ${runs} off Starc`);
+  }
+  assert.equal(calls[0][2].model, 'test-flash');
+  assert.equal(calls[0][2].reasoning_effort, undefined);
+  for (let i = 0; i < 2; i++) assert.equal((await adapter.moderate('Great shot!')).reason, 'ok');
+  now += 60001;
+  assert.equal((await adapter.moderate('Nice!')).reason, 'ok');
+  const google = ['generativelanguage.googleapis.com', 'Bearer test-google'];
+  const groq = ['api.groq.com', 'Bearer test-groq'];
+  assert.deepEqual(calls.map(c => c.slice(0, 2)), [google, google, google, groq, groq, google]);
+  assert.equal(calls[3][2].model, 'test-oss');
+  assert.equal(calls[3][2].reasoning_effort, 'low');
+});
+
+test('ai: Gemini alone can moderate and provider failure retains local checks', async t => {
+  const config = require('../src/config');
+  const prev = { ...config };
+  t.after(() => Object.assign(config, prev));
+  Object.assign(config, { geminiApiKey: 'test-google', geminiModel: 'test-flash', aiApiKey: '' });
+  const adapter = require('../src/ai/openai');
+  const fetch = t.mock.method(global, 'fetch', async () => Response.json({
+    choices: [{ message: { content: '{"allowed":false,"reason":"spam"}' } }],
+  }));
+  assert.equal((await adapter.moderate('sample')).allowed, false);
+  fetch.mock.mockImplementation(async () => { throw new Error('offline'); });
+  assert.deepEqual(await adapter.moderate('sample'), mockAi.moderate('sample'));
+  assert.equal(fetch.mock.callCount(), 2);
+});

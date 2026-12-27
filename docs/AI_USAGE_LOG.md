@@ -8,11 +8,17 @@ This is an implementation and verification record, not a transcript of productio
 
 Missing credentials, timeouts, request failures and unusable output generally fall back to [deterministic logic](../src/ai/mock.js). A successful application response alone does not prove external provider use. External mode sends the relevant facts and/or submitted text to the configured service, including chat text before acceptance.
 
+## Optional Gemini primary
+
+In external mode, setting both `GEMINI_API_KEY` and `GEMINI_MODEL` sends requests first to Google's OpenAI-compatible endpoint. On timeout, HTTP failure, network failure or empty content, the existing `AI_*` endpoint (e.g. Groq) can receive the same inputs within the shared timeout. Keys and model options are separate. Nonempty but unsupported claims still fall back locally. The public `openai-compatible` summary label does not identify which vendor answered.
+
+Match facts, supported questions and chat text may reach both providers. Check [Google's free-tier data terms](https://ai.google.dev/gemini-api/docs/pricing) before enabling. Do not submit sensitive text. Gemini attempts fresh selection per delivery while available; at 2.5 seconds per ball this can consume about 24 requests/minute before interactive features. Predictions remain fan-only. Provider routing has been tested with stubs, not live credentials.
+
 ## Quota handling
 
-Each ball gets fresh grounded commentary. For wickets, wides, no-balls, dots, fours, sixes and other runs, the server remembers only the provider's choice of concise vs. score-inclusive style for one hour per category. It never reuses player text, scores or match facts. While waiting or after unusable output, the category uses deterministic commentary for up to five minutes. This reduces calls; it does not guarantee quota availability.
+Each ball gets fresh grounded commentary. When Gemini is disabled or cooling down, the server remembers only the fallback provider's choice of concise vs. score-inclusive style for one hour per category (wickets, wides, no-balls, dots, fours, sixes and other runs). It never reuses player text, scores or match facts. While waiting or after unusable output, the category uses deterministic commentary for up to five minutes. This reduces calls; it does not guarantee quota availability.
 
-HTTP 429 pauses all external features in this process for at least one minute, doubling on consecutive limits up to one hour, or longer if Retry-After requires it. During a pause, local checks and grounded fallback remain active. The next eligible request after expiry can use the provider again; no queued retries. Restarting clears this in-memory state.
+HTTP 429 pauses only the affected provider across features in this process for at least one minute, doubling on consecutive limits up to one hour, or longer if Retry-After requires it. During a pause, local checks and grounded fallback remain active. The next eligible request after expiry can use the provider again; no queued retries. Restarting clears this in-memory state.
 
 ## Use cases and prompt strategy
 

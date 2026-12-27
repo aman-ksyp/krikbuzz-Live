@@ -58,6 +58,8 @@ const config = {
   aiProvider: (process.env.AI_PROVIDER || 'mock').toLowerCase(),
   aiBaseUrl: (process.env.AI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, ''),
   aiApiKey: process.env.AI_API_KEY || '',
+  geminiApiKey: (process.env.GEMINI_API_KEY || '').trim(),
+  geminiModel: (process.env.GEMINI_MODEL || '').trim().replace(/^models\//, ''),
   aiModel: process.env.AI_MODEL || 'gpt-4o-mini',
   aiTimeoutMs: toInt(process.env.AI_TIMEOUT_MS, 6000),
   aiTokenField: resolveAiTokenField(process.env.AI_TOKEN_FIELD),
