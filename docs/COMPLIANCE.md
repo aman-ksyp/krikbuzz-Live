@@ -7,7 +7,9 @@
 - Homepage, health, current prediction window, leaderboard and chat history returned HTTP 200. The owner confirmed access on mobile and in incognito mode.
 - Two WebSocket clients both received sequences 284, 285 and 286. A new connection with `since=284` replayed 285 and 286 before `connected`. This is not a 50-client latency measurement.
 - Ask returned a grounded current score and refused an unrelated weather question. These responses do not establish whether Groq or the deterministic fallback answered.
-- No production accounts, predictions or chat messages were created by this check. Hosted restart persistence was not tested.
+- Follow-up: one demo fan signed up (201), logged in (200), and retrieved the same identity (200). One prediction (201) settled for 3 points on the leaderboard. One friendly chat message (201) appeared in HTTP history and on the socket. Hosted restart persistence was not tested.
+- 50 passive WebSocket clients on one machine received all nine sequences 551–559 (450/450 client-sequence pairs). First-to-last receipt spread per ball was 15–211 ms, not end-to-end latency. Health remained OK. A separate single-client sample (624–628) compared receipt with persisted `createdAt`: 924, 933, 989, 1066 and 916 ms. Clocks were not synchronized; one observed value exceeded 1 s, so the target is unconfirmed.
+- The observed first-innings summary reported `mock`. The owner reported Groq rate limiting or exhausted quota. No live Groq success is claimed.
 
 ## Verification ledger
 
@@ -57,7 +59,7 @@ Playwright used a loopback in-memory server with mock AI. At 320, 390 and 1280 C
 
 ## Manual review checklist
 
-- [ ] Follow the [quick start](../README.md#quick-start), sign up, predict an over and confirm the leaderboard after settlement.
+- [x] Sign up on the deployed API, predict an over and confirm the leaderboard after settlement.
 - [ ] Disconnect during play, reconnect within the same cycle and check sequence order and duplicates against the [replay design](ARCHITECTURE.md#reconnect-replay).
 - [ ] Check keyboard navigation, screen-reader output and layout on a physical handset.
 - [ ] For M3, measure sustained fan-out latency on a deployed instance against the one-second target.
