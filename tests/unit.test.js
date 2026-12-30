@@ -1366,6 +1366,15 @@ function clientHarness(fetch) {
   return context;
 }
 
+test('client: delivery filters distinguish boundaries from extras and keep the full feed intact', () => {
+  const client = clientHarness(() => new Promise(() => {}));
+  const balls = [{ runs: 4 }, { runs: 0, extras: 4 }, { runs: 6, extras: 1 }, { wicket: true }];
+  assert.deepEqual(client.filteredDeliveries(balls, 'boundaries'), [balls[0], balls[2]]);
+  assert.deepEqual(client.filteredDeliveries(balls, 'wickets'), [balls[3]]);
+  assert.equal(client.filteredDeliveries(balls, 'all').length, 4);
+  assert.equal(client.deliveryRuns(balls[2]), 7);
+});
+
 test('client: delayed chat history merges sender echoes and live messages once in ID order', async () => {
   const history = Promise.withResolvers();
   const context = clientHarness((url) => url.endsWith('/chat?limit=50') ? history.promise : new Promise(() => {}));

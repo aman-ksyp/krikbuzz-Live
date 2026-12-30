@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#0b1220" />
+  <meta name="theme-color" content="#006054" />
   <title>Krikbuzz Live — Cricket Match Centre</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -11,12 +11,20 @@
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="topbar">
     <div class="brand">
-      <span class="brand-mark" aria-hidden="true">K</span>
-      <div>
-        <h1>Krikbuzz <span>Live</span></h1>
-        <p id="match-title" class="subtitle">Loading match…</p>
-      </div>
+      <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
+        <circle cx="20" cy="20" r="19" fill="#007565"/>
+        <path d="M5 30Q22 27 27 3M10 36Q30 29 33 7" stroke="#c8ff63" stroke-width="2.5" fill="none"/>
+        <path d="M7 33Q26 28 30 5" stroke="white" stroke-width="2" stroke-dasharray="2 2" fill="none"/>
+      </svg>
+      <h1>Krikbuzz <span>Live</span></h1>
     </div>
+    <nav aria-label="Match sections">
+      <a href="#main">Match centre</a>
+      <a href="#predict">Predictions</a>
+      <a href="#ranks">Leaderboard</a>
+      <a href="#fans">Fan chat</a>
+      <a href="#ask">Ask AI</a>
+    </nav>
     <div class="topbar-actions">
       <span id="conn-dot" class="conn-dot" role="status" aria-live="polite" title="Connection status">●</span>
       <button id="auth-btn" class="btn ghost" type="button">Sign in</button>
@@ -27,9 +35,10 @@
     <!-- Scoreboard -->
     <section class="card scoreboard" aria-labelledby="score-heading">
       <div class="card-head">
-        <h2 id="score-heading">Scoreboard</h2>
         <span id="live-badge" class="badge live">LIVE</span>
+        <span id="score-heading">Match centre</span>
       </div>
+      <h2 id="match-title">Loading match…</h2>
       <div id="score-loading" class="state loading" role="status">Loading score…</div>
       <div id="score-error" class="state error" hidden role="alert"></div>
       <button id="score-retry" aria-label="Retry score" class="btn ghost retry" type="button" hidden>Retry</button>
@@ -37,12 +46,14 @@
         <div class="score-main" role="status" aria-live="polite" aria-atomic="true">
           <span id="score-runs" class="score-runs">0/0</span>
           <span id="score-overs" class="score-overs">0.0 ov</span>
-        </div>
-        <div class="score-meta">
           <span id="score-rr">Run rate 0.00</span>
-          <span id="score-last" class="muted"></span>
         </div>
-        <div class="ball-strip" id="ball-strip" aria-label="Recent balls"></div>
+        <p id="score-last"></p>
+        <div class="recent">
+          <div class="momentum"><strong>Run momentum</strong><span id="recent-count"></span></div>
+          <div class="ball-strip" id="ball-strip"></div>
+          <div id="recent-total"></div>
+        </div>
       </div>
     </section>
 
@@ -58,8 +69,13 @@
     <!-- Ball by ball -->
     <section class="card feed" aria-labelledby="feed-heading">
       <div class="card-head">
-        <h2 id="feed-heading">Ball by ball</h2>
+        <h2 id="feed-heading"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg>Ball by ball</h2>
         <span id="feed-count" class="muted small">0 balls</span>
+      </div>
+      <div class="filters" role="group" aria-label="Filter deliveries">
+        <button type="button" data-filter="all" aria-pressed="true">All balls</button>
+        <button type="button" data-filter="boundaries" aria-pressed="false">4s &amp; 6s</button>
+        <button type="button" data-filter="wickets" aria-pressed="false">Wickets</button>
       </div>
       <div id="feed-loading" class="state loading" role="status">Loading ball history&hellip;</div>
       <div hidden id="feed-empty" class="state empty">No balls yet. Waiting for the first delivery…</div>
@@ -68,10 +84,11 @@
       <ol id="feed-list" class="feed-list"></ol>
     </section>
 
+    <div class="stack">
     <!-- Predictions -->
-    <section class="card predictions" aria-labelledby="pred-heading">
+    <section id="predict" class="card predictions" aria-labelledby="pred-heading">
       <div class="card-head">
-        <h2 id="pred-heading">Predict the over</h2>
+        <h2 id="pred-heading"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>Predict the over</h2>
         <span id="pred-over" class="muted small"></span>
       </div>
       <p id="pred-status" class="muted small">How many runs will the next over produce?</p>
@@ -85,9 +102,9 @@
     </section>
 
     <!-- Leaderboard -->
-    <section class="card leaderboard" aria-labelledby="lb-heading">
+    <section id="ranks" class="card leaderboard" aria-labelledby="lb-heading">
       <div class="card-head">
-        <h2 id="lb-heading">Leaderboard</h2>
+        <h2 id="lb-heading"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h12v6a6 6 0 0 1-12 0zM6 5H2q0 7 5 7m11-7h4q0 7-5 7m-5 3v6m-5 0h10"/></svg>Leaderboard</h2>
       </div>
       <div id="lb-loading" class="state loading" role="status">Loading leaderboard&hellip;</div>
       <div hidden id="lb-empty" class="state empty">No scores yet. Sign in and predict the next over. Your rank appears when that over ends. Scores reset each match.</div>
@@ -96,10 +113,12 @@
       <ol id="lb-list" class="lb-list"></ol>
     </section>
 
+    </div>
+    <div class="stack">
     <!-- Chat -->
-    <section class="card chat" aria-labelledby="chat-heading">
+    <section id="fans" class="card chat" aria-labelledby="chat-heading">
       <div class="card-head">
-        <h2 id="chat-heading">Fan chat</h2>
+        <h2 id="chat-heading"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 18l-4 4V6q0-3 3-3h12q3 0 3 3v9q0 3-3 3zM8 9h8m-8 4h5"/></svg>Fan chat</h2>
         <span id="chat-rate" class="muted small"></span>
       </div>
       <div id="chat-loading" class="state loading" role="status">Loading chat&hellip;</div>
@@ -115,9 +134,10 @@
     </section>
 
     <!-- Ask the match -->
-    <section class="card ask" aria-labelledby="ask-heading">
+    <section id="ask" class="card ask" aria-labelledby="ask-heading">
       <div class="card-head">
-        <h2 id="ask-heading">Ask the match</h2>
+        <h2 id="ask-heading"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4q1 8 8 9-7 1-8 9-1-8-8-9 7-1 8-9ZM19 2v6m-3-3h6"/></svg>Ask the match</h2>
+        <span class="badge">AI</span>
       </div>
       <form id="ask-form" class="row" autocomplete="off">
         <label class="sr-only" for="ask-input">Ask a question about this match</label>
@@ -133,6 +153,7 @@
       <div id="ask-loading" class="state loading small" hidden>Thinking…</div>
       <p id="ask-answer" class="ask-answer" role="status" aria-live="polite"></p>
     </section>
+    </div>
   </main>
 
   <!-- Auth modal -->

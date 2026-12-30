@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 250">
+  <defs>
+    <linearGradient id="wood" x2="1" y2=".2">
+      <stop stop-color="#fff4c8"/><stop offset=".7" stop-color="#ffce84"/><stop offset="1" stop-color="#e89548"/>
+    </linearGradient>
+    <radialGradient id="red" cx=".32" cy=".22" r=".8">
+      <stop stop-color="#ff9281"/><stop offset=".42" stop-color="#ff4252"/><stop offset="1" stop-color="#a0093b"/>
+    </radialGradient>
+    <pattern id="grip" width="18" height="6" patternUnits="userSpaceOnUse"><rect width="18" height="6" fill="#172c44"/><path d="M0 1l9 3 9-3" stroke="#40616c" fill="none"/></pattern>
+  </defs>
+  <circle cx="226" cy="137" r="103" fill="#80ffb6" opacity=".17"/>
+  <g fill="none" stroke="#baff91" opacity=".32">
+    <circle cx="226" cy="137" r="118"/><circle cx="226" cy="137" r="125"/>
+    <path d="M0 207L340 42M13 220L340 61M82 235L340 108" stroke-width="3"/>
+  </g>
+  <path fill="#caff60" d="M26 182l124-72-22 20zm44 16l115-60-28 22zm153-28l115-55-80 48z"/>
+  <g transform="translate(289 9) rotate(43)">
+    <rect x="-9" width="18" height="102" rx="6" fill="url(#grip)"/>
+    <rect x="-10" y="6" width="20" height="6" rx="2" fill="#ceff60"/>
+    <path d="M-9 85l-24 12v151q30 13 66 0V97L9 85" fill="#ae612d"/>
+    <path d="M-9 80l-22 11q-6 3-6 12v139q32 12 64 0V99q0-5-5-9L9 80" fill="url(#wood)"/>
+    <path d="M-26 108v124m8-68v66m28-102v111m8-137v114" stroke="#be713e" opacity=".32"/>
+    <path d="M-37 108l32 20 32-20v47l-32 20-32-20z" fill="#063f43"/>
+    <path d="M-37 117l32 20 32-20v8l-32 20-32-20zm0 16l32 20 32-20v4l-32 20-32-20z" fill="#caff60"/>
+  </g>
+  <g transform="translate(245 177) rotate(-30)">
+    <circle r="42" cy="6" fill="#002d32" opacity=".28"/>
+    <circle r="42" fill="url(#red)"/>
+    <path d="M-12-40Q23 0-12 40" fill="none" stroke="#9c1236" stroke-width="3"/>
+    <path d="M-17-38Q16 0-17 38M-7-41Q30 0-7 41" fill="none" stroke="#ffe5cd" stroke-width="3.5" stroke-dasharray="1.6 3"/>
+  </g>
+  <path d="M126 47v16m-8-8h16m167 102v12m-6-6h12M61 149v9m-5-5h10" stroke="#caff60" stroke-width="3"/>
+</svg>

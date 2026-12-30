@@ -168,29 +168,59 @@ function renderScore() {
 
   const strip = $('ball-strip');
   strip.innerHTML = '';
-  for (const b of state.balls.slice(-12)) {
+  const recent = state.balls.slice(-12).filter(b => b.innings === last.innings);
+  const runs = recent.reduce((sum, b) => sum + deliveryRuns(b), 0);
+  const wickets = recent.filter(b => b.wicket).length;
+  $('recent-count').textContent = recent.length ? `Last ${recent.length} ${recent.length === 1 ? 'ball' : 'balls'}` : '';
+  $('recent-total').textContent = recent.length
+    ? `${runs} ${runs === 1 ? 'run' : 'runs'} · ${wickets} ${wickets === 1 ? 'wicket' : 'wickets'}`
+    : 'Waiting for the first ball';
+  for (const b of recent) {
     const { text, cls } = ballLabel(b);
     const pill = document.createElement('span');
-    pill.className = `ball-pill ${cls}`;
+    pill.className = `ball-pill ${cls} height-${Math.min(6, deliveryRuns(b))}`;
     pill.textContent = text;
     pill.title = `seq ${b.seq}: ${describeBall(b)}`;
     strip.appendChild(pill);
   }
 }
 
+function deliveryRuns(ball) {
+  return (ball.runs || 0) + (ball.extras || 0);
+}
+
+let feedFilter = 'all';
+const filters = document.querySelectorAll('[data-filter]');
+for (const button of filters) {
+  button.addEventListener('click', () => {
+    feedFilter = button.dataset.filter;
+    for (const option of filters) option.setAttribute('aria-pressed', String(option === button));
+    if ($('feed-error').hidden && $('feed-loading').hidden) renderFeed();
+    $('feed-list').scrollTop = 0;
+  });
+}
+
+function filteredDeliveries(balls, filter) {
+  if (filter === 'wickets') return balls.filter(b => b.wicket);
+  if (filter === 'boundaries') return balls.filter(b => b.runs === 4 || b.runs === 6);
+  return balls;
+}
+
 function renderFeed() {
   $('feed-error').hidden = true;
   $('feed-retry').hidden = true;
-  $('feed-count').textContent = `${state.balls.length} ball${state.balls.length === 1 ? '' : 's'}`;
-  $('feed-empty').hidden = state.balls.length > 0;
+  const balls = filteredDeliveries(state.balls, feedFilter);
+  $('feed-count').textContent = `${balls.length} ball${balls.length === 1 ? '' : 's'}`;
+  $('feed-empty').hidden = balls.length > 0;
+  $('feed-empty').textContent = state.balls.length ? `No ${feedFilter} in recent deliveries.` : 'No balls yet. Waiting for the first delivery…';
   const list = $('feed-list');
-  if (!state.balls.length) {
+  if (!balls.length) {
     list.innerHTML = '';
     return;
   }
   // Render newest first.
   const frag = document.createDocumentFragment();
-  for (const b of [...state.balls].reverse().slice(0, 60)) {
+  for (const b of balls.slice(-60).reverse()) {
     const li = document.createElement('li');
     li.className = 'feed-item';
     if (b.seq === state.lastSeq) li.classList.add('new');
@@ -205,7 +235,11 @@ function renderFeed() {
     meta.className = 'feed-meta';
     meta.textContent = `Over ${b.over + 1}.${b.ballInOver} · ${b.batsman} vs ${b.bowler}`;
     body.append(text, meta);
-    li.append(seq, body);
+    const outcome = document.createElement('span');
+    const label = ballLabel(b);
+    outcome.className = `ball-pill ${label.cls}`;
+    outcome.textContent = label.text;
+    li.append(seq, outcome, body);
     frag.appendChild(li);
   }
   list.innerHTML = '';
