@@ -1,5 +1,7 @@
 # NEXT_STEPS
 
+- Owner approved publication of the responsive follow-up. Confirm the hosted revision, then review tablet/phone portrait and landscape on physical iOS/Android devices, including safe areas and the software keyboard.
+
 - Review the redesigned account dialog on a physical phone and confirm native Escape dismissal with a physical keyboard before deployment.
 
 - After publication, confirm the deployed revision and review dashboard spacing on a physical phone.

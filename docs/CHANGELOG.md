@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-12-30 - Device-responsive layout
+- Added a two-column tablet dashboard while preserving single-column phones and multi-column desktops. Used shrinkable content tracks and wrapping momentum labels.
+- Added safe-area gutters, larger touch controls and a compact scrollable account dialog for short landscape screens.
+- Browser checks passed at 15 viewport sizes from 280 to 2560 CSS pixels, including 568x320 and 667x375 landscape: no page/dialog horizontal overflow, both auth modes contained in the viewport and submit controls reachable. Unit 86/86 passed. Physical devices and other browser engines remain unverified.
+
 ## 2026-12-30 - Matchday account experience
 - Restyled sign-in/sign-up with a split matchday-pass layout, existing original cricket artwork, compact mobile banner and mode-specific copy.
 - Preserved authentication endpoints and demo autofill; improved signup focus, password guidance and account-mode button semantics.

@@ -1,5 +1,7 @@
 # CURRENT_STATE
 
+Responsive follow-up: tablet two-column layout, shrinkable grid tracks, safe-area gutters, touch targets and short-landscape auth layout implemented locally. Browser matrix passed at 15 sizes (280-2560 CSS px), both auth modes and reachable submit controls; unit 86/86 passed. No physical-device/cross-engine verification or deployment for this change.
+
 Auth UI refreshed locally with a responsive matchday-pass design. Unit 86/86 passed; both modes checked at 320/390/768/1280 CSS px, plus signup, demo login, error display and close-button focus restoration. No API/dependency changes. Native Escape dismissal was not confirmed by the integrated browser (keyboard check timed out); physical keyboard/device review remains pending.
 
 2026-12-30: Pending dashboard and documentation changes prepared for commit/push at owner request. Removed two obsolete review dumps. Unit 86/86 and contract 27/27 passed; client syntax and diff whitespace checks passed. Hosted deployment not verified in this session.

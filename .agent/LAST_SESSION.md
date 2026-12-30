@@ -1,5 +1,11 @@
 # LAST_SESSION
 
+## 2026-12-30 - App responsiveness
+- Updated `public/styles.css` and task/changelog/handoff notes. Added two-column tablets, shrinkable content grids, safe-area gutters, touch targets and compact account dialogs on short screens. No API, dependency or authentication logic changes.
+- Verified live dashboard at 15 viewport sizes: 280x653, 320x568, 375x667, 390x844, 430x932, 568x320, 667x375, 768x1024, 820x1180, 960x600, 980x720, 1120x800, 1280x720, 1920x1080 and 2560x1440. Both account modes stayed within viewport bounds without horizontal overflow, with submit buttons reachable through scrolling.
+- Unit 86/86 and whitespace checks passed. Preview used isolated in-memory storage. Physical-device, software-keyboard, safe-area and cross-browser checks remain pending.
+- Owner approved committing and pushing this follow-up. Exact next step after publication: confirm the hosted revision and review physical iOS/Android portrait/landscape layouts.
+
 ## 2026-12-30 - Account dialog redesign
 - Updated `public/index.html`, `public/styles.css`, `public/app.js`, task/changelog and handoff notes. Split cricket matchday-pass design collapses to a compact mobile banner; existing auth API and demo account remain unchanged.
 - Verified unit 86/86, client syntax and whitespace; browser signup/sign-in mode layouts at 320/390/768/1280 CSS px, successful signup/demo login, invalid-credentials error and close-button focus restoration against an isolated in-memory server.
