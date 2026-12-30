@@ -78,15 +78,22 @@ function openAuth(mode = 'login') {
   $('auth-email').type = login ? 'text' : 'email';
   $('auth-email').autocomplete = login ? 'username' : 'email';
   $('auth-password').autocomplete = login ? 'current-password' : 'new-password';
-  $('auth-title').textContent = mode === 'login' ? 'Sign in' : 'Create account';
+  $('auth-title').textContent = login ? 'Welcome back, fan.' : 'Join the fan club.';
+  $('auth-kicker').textContent = login ? 'BACK IN THE STANDS' : 'YOUR DEBUT STARTS HERE';
+  $('auth-description').textContent = login ? 'Your next great matchday starts here.' : 'A name, an account, a whole new matchday.';
+  $('auth-submit-label').textContent = login ? "Let's play" : 'Create my fan account';
+  $('auth-email').placeholder = login ? 'you@example.com or fan code' : 'you@example.com';
+  $('auth-password').placeholder = login ? 'Your password' : 'Choose a password';
+  $('auth-password-hint').hidden = login;
+  $('auth-cancel').setAttribute('aria-label', login ? 'Close sign in' : 'Close sign up');
   $('field-name').hidden = mode === 'login';
   $('tab-login').classList.toggle('active', mode === 'login');
   $('tab-signup').classList.toggle('active', mode === 'signup');
-  $('tab-login').setAttribute('aria-selected', String(mode === 'login'));
-  $('tab-signup').setAttribute('aria-selected', String(mode === 'signup'));
+  $('tab-login').setAttribute('aria-pressed', String(login));
+  $('tab-signup').setAttribute('aria-pressed', String(!login));
   $('auth-error').textContent = '';
   $('auth-dialog').showModal();
-  $('auth-email').focus();
+  $(login ? 'auth-email' : 'auth-name').focus();
 }
 
 $('auth-btn').addEventListener('click', () => {

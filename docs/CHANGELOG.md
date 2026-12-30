@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-12-30 - Matchday account experience
+- Restyled sign-in/sign-up with a split matchday-pass layout, existing original cricket artwork, compact mobile banner and mode-specific copy.
+- Preserved authentication endpoints and demo autofill; improved signup focus, password guidance and account-mode button semantics.
+- Unit 86/86 passed. Browser checks at 320, 390, 768 and 1280 CSS pixels passed for both modes without horizontal dialog overflow; signup, demo login, invalid credentials and close-button focus restoration passed locally.
+
 ## 2026-12-30 - Publication preparation
 - Retained project guidance and audit documents; removed obsolete staged/unstaged review dumps.
 - Verified pending dashboard changes with 86 unit tests and 27 HTTP/WebSocket contract tests.

@@ -157,37 +157,54 @@
   </main>
 
   <!-- Auth modal -->
-  <dialog id="auth-dialog" class="dialog" aria-labelledby="auth-title">
-    <h2 id="auth-title">Sign in</h2>
-    <div class="tabs" role="tablist">
-      <button id="tab-login" class="tab active" role="tab" aria-selected="true" type="button">Log in</button>
-      <button id="tab-signup" class="tab" role="tab" aria-selected="false" type="button">Sign up</button>
+  <dialog id="auth-dialog" class="dialog" aria-labelledby="auth-title" aria-describedby="auth-description">
+    <div class="auth-shell">
+    <aside class="auth-story" aria-label="Your matchday pass">
+      <div class="auth-wordmark">Krikbuzz <span>LIVE</span></div>
+      <div class="auth-story-copy">
+        <span class="auth-eyebrow">THE BEST SEAT IS YOURS</span>
+        <p>Not just a spectator.<br /><em>Part of the game.</em></p>
+        <span>Call the next over. Find your crowd.<br />Make every delivery count.</span>
+      </div>
+      <img src="/cricket.svg" alt="" class="auth-art" width="340" height="250" />
+      <div class="auth-ticket"><span>YOUR MATCHDAY PASS</span><strong>Predict. Chat. Belong.</strong><span class="auth-ticket-code" aria-hidden="true">|||| ||| || ||||| ||| ||</span></div>
+    </aside>
+    <div class="auth-panel">
+    <button type="button" id="auth-cancel" class="auth-close" aria-label="Close sign in">&times;</button>
+    <div class="tabs" role="group" aria-label="Account access">
+      <button id="tab-login" class="tab active" aria-pressed="true" type="button">Sign in</button>
+      <button id="tab-signup" class="tab" aria-pressed="false" type="button">Sign up</button>
     </div>
-    <div id="demo-login" class="state">
-      <strong>Shared test account</strong><br />
-      Use: <strong id="demo-code">demo</strong> as fan code &middot; Password: <strong id="demo-password">test123</strong>
-      <p class="small">Predictions are shared. Sign up for your own rank.</p>
-      <button type="button" id="fill-demo" class="btn ghost">Fill demo credentials</button>
-    </div>
+    <span class="auth-eyebrow auth-kicker" id="auth-kicker">BACK IN THE STANDS</span>
+    <h2 id="auth-title">Welcome back, fan.</h2>
+    <p id="auth-description" class="auth-description">Your next great matchday starts here.</p>
     <form id="auth-form" novalidate>
       <label class="field" id="field-name" hidden>
         <span>Name</span>
-        <input id="auth-name" name="name" type="text" autocomplete="name" />
+        <input id="auth-name" name="name" type="text" autocomplete="name" placeholder="What should we call you?" />
       </label>
       <label class="field">
         <span id="auth-identifier">Email or fan code</span>
-        <input id="auth-email" name="email" type="text" autocomplete="username" autocapitalize="none" required />
+        <input id="auth-email" name="email" type="text" autocomplete="username" autocapitalize="none" placeholder="you@example.com or fan code" required />
       </label>
       <label class="field">
         <span>Password</span>
-        <input id="auth-password" name="password" type="password" autocomplete="current-password" required minlength="6" />
+        <input id="auth-password" name="password" type="password" autocomplete="current-password" placeholder="Your password" required minlength="6" aria-describedby="auth-password-hint" />
       </label>
+      <p id="auth-password-hint" class="auth-password-hint" hidden>Use at least 6 characters.</p>
       <p id="auth-error" class="error-text small" role="alert"></p>
       <div class="dialog-actions">
-        <button type="button" id="auth-cancel" class="btn ghost">Cancel</button>
-        <button type="submit" class="btn">Continue</button>
+        <button type="submit" class="btn auth-submit"><span id="auth-submit-label">Let's play</span><span aria-hidden="true">&rarr;</span></button>
       </div>
     </form>
+    <div id="demo-login" class="auth-demo">
+      <div><strong>Just exploring?</strong><p>Try the shared fan account.</p></div>
+      <button type="button" id="fill-demo" class="btn ghost">Try demo &nearr;</button>
+      <p class="auth-demo-details">Fan code: <strong id="demo-code">demo</strong> &middot; Password: <strong id="demo-password">test123</strong><br />Predictions are shared. Sign up for your own rank.</p>
+    </div>
+    <p class="auth-footer">One account. Every moment of the match.</p>
+    </div>
+    </div>
   </dialog>
 
   <script type="module" src="/app.js"></script>

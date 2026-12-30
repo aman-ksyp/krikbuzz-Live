@@ -1,5 +1,7 @@
 # TASKS
 
+- [x] Redesign sign-in/sign-up as a responsive cricket matchday pass; verify both modes, account creation, demo login and errors locally.
+
 - [x] Prepare pending dashboard and project documentation changes for publication; remove obsolete review dumps and verify 86 unit / 27 contract tests.
 
 - [x] Align dashboard lower edges and reduce bottom whitespace.

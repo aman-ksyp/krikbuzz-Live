@@ -1,5 +1,11 @@
 # LAST_SESSION
 
+## 2026-12-30 - Account dialog redesign
+- Updated `public/index.html`, `public/styles.css`, `public/app.js`, task/changelog and handoff notes. Split cricket matchday-pass design collapses to a compact mobile banner; existing auth API and demo account remain unchanged.
+- Verified unit 86/86, client syntax and whitespace; browser signup/sign-in mode layouts at 320/390/768/1280 CSS px, successful signup/demo login, invalid-credentials error and close-button focus restoration against an isolated in-memory server.
+- Fixed narrow-screen demo-card overflow during browser checks. Integrated browser Escape test timed out; native Escape behavior remains unconfirmed. No runtime JS errors in successful flow checks.
+- Owner subsequently approved committing and pushing this redesign. Exact next step after publication: review on a physical phone and verify native Escape dismissal; confirm the hosted revision separately.
+
 ## 2026-12-30 - Commit/push preparation
 - Owner approved publishing all remaining project changes and removing completed temporary files.
 - Removed obsolete `staged-review.txt` and `unstaged-review.txt`; retained project guidance, handoff notes and audit documents.

@@ -1,5 +1,7 @@
 # NEXT_STEPS
 
+- Review the redesigned account dialog on a physical phone and confirm native Escape dismissal with a physical keyboard before deployment.
+
 - After publication, confirm the deployed revision and review dashboard spacing on a physical phone.
 
 - Review dashboard spacing on a physical phone.
